@@ -592,8 +592,9 @@ const handleSaveDraft = async () => {
       .insert({
         tps_id: myAssignment.tps_id,
         submitted_by: user.id,
-        status: 'submitted',
-        submitted_at: new Date().toISOString(),
+        // Baris baru harus dibuat sebagai draft karena kebijakan RLS
+        // hanya mengizinkan INSERT dengan status 'draft'.
+        status: 'draft',
         valid_votes: validVotes,
         invalid_votes: invalidVotes,
         additional_votes: additionalVotes,
@@ -623,8 +624,25 @@ const handleSaveDraft = async () => {
     })
 
   if (voteError) {
-    alert('Laporan sudah terkirim, tetapi suara calon gagal disimpan: ' + voteError.message)
+    alert('Gagal menyimpan suara calon: ' + voteError.message)
     return
+  }
+
+  // Setelah rincian suara calon berhasil disimpan, kirim laporan.
+  // Kebijakan RLS mengizinkan pemilik mengubah draft menjadi submitted.
+  if (!existing) {
+    const { error: submitError } = await supabase
+      .from('tps_submissions')
+      .update({
+        status: 'submitted',
+        submitted_at: new Date().toISOString()
+      })
+      .eq('id', submissionId)
+
+    if (submitError) {
+      alert('Data suara tersimpan sebagai draft, tetapi gagal dikirim: ' + submitError.message)
+      return
+    }
   }
 
   await loadCandidates()
