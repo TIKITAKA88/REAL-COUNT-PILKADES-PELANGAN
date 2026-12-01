@@ -630,7 +630,7 @@ const handleSaveDraft = async () => {
 
   // Setelah rincian suara calon berhasil disimpan, kirim laporan.
   // Kebijakan RLS mengizinkan pemilik mengubah draft menjadi submitted.
-  if (!existing) {
+  if (!existing || existing.status === 'draft') {
     const { error: submitError } = await supabase
       .from('tps_submissions')
       .update({
