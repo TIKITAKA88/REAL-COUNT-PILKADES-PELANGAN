@@ -41,6 +41,9 @@ function App() {
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [logo, setLogo] = useState(() => localStorage.getItem('pilkades_village_logo') || null)
   const [logoPath, setLogoPath] = useState(() => localStorage.getItem('pilkades_village_logo_path') || null)
+  const [headerPhoto, setHeaderPhoto] = useState(null)
+  const [headerPhotoPath, setHeaderPhotoPath] = useState(null)
+  const [headerPhotoLoading, setHeaderPhotoLoading] = useState(false)
   const [headerSettings, setHeaderSettings] = useState(() => {
     try { return {
       creator: localStorage.getItem('pilkades_header_creator') || 'CREATED BY AHMAD AFANDI',
@@ -1457,7 +1460,7 @@ const handleDeleteCandidate = async (candidate) => {
 
       if (!isActive || error || !data?.length) return
       const latestLogo = data
-        .filter(item => item.name && !item.name.startsWith('.'))
+        .filter(item => item.name && item.name.startsWith('logo-desa-pelangan-'))
         .sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0))[0]
       if (!latestLogo) return
 
@@ -1471,6 +1474,30 @@ const handleDeleteCandidate = async (candidate) => {
       }
     }
     loadVillageLogo()
+    return () => { isActive = false }
+  }, [])
+
+  useEffect(() => {
+    let isActive = true
+    const loadHeaderPhoto = async () => {
+      const { data, error } = await supabase.storage
+        .from('candidate-photos')
+        .list('village-logo', { limit: 100, sortBy: { column: 'created_at', order: 'desc' } })
+
+      if (!isActive || error || !data?.length) return
+      const latestPhoto = data
+        .filter(item => item.name && item.name.startsWith('header-dashboard-'))
+        .sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0))[0]
+      if (!latestPhoto) return
+
+      const path = `village-logo/${latestPhoto.name}`
+      const { data: publicData } = supabase.storage.from('candidate-photos').getPublicUrl(path)
+      if (publicData?.publicUrl && isActive) {
+        setHeaderPhoto(publicData.publicUrl)
+        setHeaderPhotoPath(path)
+      }
+    }
+    loadHeaderPhoto()
     return () => { isActive = false }
   }, [])
 
@@ -1789,6 +1816,62 @@ if (showResetPassword) {
     localStorage.removeItem('pilkades_village_logo_path')
   }
 
+  const handleHeaderPhotoUpload = async (event) => {
+    const file = event.target.files?.[0]
+    if (!file) return
+
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      alert('Foto header harus berformat JPG, PNG, atau WebP.')
+      event.target.value = ''
+      return
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      alert('Ukuran foto header maksimal 5 MB.')
+      event.target.value = ''
+      return
+    }
+
+    setHeaderPhotoLoading(true)
+    const extension = file.name.split('.').pop()?.toLowerCase() || 'jpg'
+    const filePath = `village-logo/header-dashboard-${Date.now()}.${extension}`
+    const { error: uploadError } = await supabase.storage
+      .from('candidate-photos')
+      .upload(filePath, file, { upsert: false, contentType: file.type })
+
+    if (uploadError) {
+      alert('Gagal mengunggah foto header: ' + uploadError.message)
+      setHeaderPhotoLoading(false)
+      event.target.value = ''
+      return
+    }
+
+    const { data } = supabase.storage.from('candidate-photos').getPublicUrl(filePath)
+    if (!data?.publicUrl) {
+      alert('Foto berhasil diunggah, tetapi alamat foto tidak ditemukan.')
+      setHeaderPhotoLoading(false)
+      event.target.value = ''
+      return
+    }
+
+    setHeaderPhoto(data.publicUrl)
+    setHeaderPhotoPath(filePath)
+    setHeaderPhotoLoading(false)
+    event.target.value = ''
+    alert('Foto header berhasil diperbarui. Dashboard publik akan menampilkan foto baru.')
+  }
+
+  const handleRemoveHeaderPhoto = async () => {
+    if (!headerPhotoPath) return
+    const { error } = await supabase.storage.from('candidate-photos').remove([headerPhotoPath])
+    if (error) {
+      alert('Gagal menghapus foto header: ' + error.message)
+      return
+    }
+    setHeaderPhoto(null)
+    setHeaderPhotoPath(null)
+    alert('Foto header berhasil dihapus.')
+  }
+
   return (
     <div className="app-shell">
       <aside className={`sidebar ${sidebarOpen ? 'sidebar-open' : ''}`}>
@@ -1906,14 +1989,12 @@ if (showResetPassword) {
               @media(prefers-reduced-motion:reduce){.premium-village-logo{animation:none;transition:none}}
               .premium-created-by{width:100%;text-align:center;margin:0 auto 13px;color:#986d20;font-size:12px;font-weight:950;letter-spacing:2.4px;text-shadow:0 1px 0 #fff;animation:premiumCreatorBlink 1.15s steps(2,start) infinite}
               @keyframes premiumCreatorBlink{0%,49%{opacity:1}50%,100%{opacity:.22}}
-              .premium-hero-candidates{display:flex;align-items:center;justify-content:center;gap:12px;min-width:0;flex-wrap:wrap}
-              .premium-hero-candidates-title{flex:0 0 100%;width:100%;text-align:center;color:#ff2525;font-size:20px;font-weight:1000;line-height:1.25;letter-spacing:1px;text-transform:uppercase;margin:0 0 5px;text-shadow:0 0 5px rgba(255,70,70,.55),0 2px 8px rgba(0,0,0,.35);animation:premiumCandidateBlink 1s ease-in-out infinite;overflow-wrap:anywhere}
+              .premium-hero-candidates{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-width:0;width:100%;position:relative;z-index:1}
+              .premium-hero-candidates-title{width:100%;text-align:center;color:#ff2525;font-size:20px;font-weight:1000;line-height:1.25;letter-spacing:1px;text-transform:uppercase;margin:0 0 5px;text-shadow:0 0 5px rgba(255,70,70,.55),0 2px 8px rgba(0,0,0,.35);animation:premiumCandidateBlink 1s ease-in-out infinite;overflow-wrap:anywhere}
               @keyframes premiumCandidateBlink{0%,100%{opacity:1;text-shadow:0 0 7px rgba(255,45,45,.75),0 2px 8px rgba(0,0,0,.35)}50%{opacity:.38;text-shadow:0 0 2px rgba(255,45,45,.2)}}
-              .premium-hero-candidate{width:104px;min-width:0;text-align:center;padding:9px 7px 8px;border:1px solid rgba(244,218,160,.34);border-radius:16px;background:rgba(255,255,255,.09);backdrop-filter:blur(5px)}
-              .premium-hero-candidate-photo{width:58px;height:58px;margin:0 auto 7px;border-radius:50%;overflow:hidden;border:2px solid #e5c477;box-shadow:0 4px 14px rgba(0,0,0,.22);display:grid;place-items:center;background:rgba(255,255,255,.18);font-size:20px;font-weight:900;color:#fff}
-              .premium-hero-candidate-photo img{width:100%;height:100%;object-fit:cover}
-              .premium-hero-candidate-number{font-size:9px;font-weight:900;color:#f4d99d;letter-spacing:1px}
-              .premium-hero-candidate-name{font-size:10px;font-weight:800;color:#fff;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+              .premium-header-photo-frame{width:min(100%,220px);height:148px;padding:5px;border:2px solid #e5c477;border-radius:17px;background:rgba(255,255,255,.12);box-shadow:0 8px 22px rgba(0,0,0,.24);overflow:hidden;display:grid;place-items:center}
+              .premium-header-photo-frame img{width:100%;height:100%;object-fit:cover;border-radius:11px}
+              .premium-header-photo-placeholder{font-size:12px;font-weight:800;color:#f4d99d;text-align:center;padding:15px}
               .premium-clock{font-size:25px;line-height:1;font-weight:900;letter-spacing:1px;color:#fff5d8;font-variant-numeric:tabular-nums;text-shadow:0 2px 12px rgba(0,0,0,.22)}
               .premium-clock-date{font-size:10px;color:rgba(255,255,255,.8);margin-top:6px;text-align:right}
               .premium-live{display:inline-flex;align-items:center;gap:8px;background:rgba(255,255,255,.17);border:1px solid rgba(255,255,255,.25);padding:9px 13px;border-radius:999px;font-size:11px;font-weight:800;letter-spacing:.8px;white-space:nowrap}
@@ -1987,7 +2068,7 @@ if (showResetPassword) {
               .premium-tps-table tfoot td{background:#eef5ff;color:#1f3f70;font-weight:900;border-bottom:0}
               .premium-empty{padding:25px 12px;text-align:center;color:#929daf;font-size:12px}
               @media(max-width:1050px){.premium-hero{grid-template-columns:100px minmax(0,1fr) auto}.premium-village-logo{width:92px;height:92px}.premium-hero-candidates{grid-column:1/-1;grid-row:2}.premium-hero-side{grid-column:3;grid-row:1}.premium-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.premium-main-grid,.premium-bottom-grid{grid-template-columns:1fr}.premium-hero-candidates{grid-column:1/-1;grid-row:2;justify-content:flex-start}.premium-hero-side{grid-column:3;grid-row:1}}
-              @media(max-width:600px){.premium-dashboard{padding:16px 12px 24px}.premium-created-by{font-size:10px;letter-spacing:1.5px;margin-bottom:10px}.premium-village-logo{width:84px;height:84px;align-self:center}.premium-hero{padding:21px 16px;display:flex;align-items:flex-start;flex-direction:column;border-radius:19px}.premium-hero-side{align-items:flex-start}.premium-hero-candidates{width:100%;gap:7px;justify-content:space-between}.premium-hero-candidate{width:31%;padding:8px 4px}.premium-hero-candidate-photo{width:50px;height:50px}.premium-hero-candidate-name{font-size:9px}.premium-clock{font-size:23px}.premium-clock-date{text-align:left}.premium-stats{gap:10px}.premium-stat{padding:15px;min-height:130px}.premium-stat-label{font-size:9px}.premium-stat-value{font-size:25px}.premium-panel{padding:16px}.premium-candidate{grid-template-columns:42px minmax(0,1fr) auto;gap:9px;padding:9px}.premium-candidate-photo{width:40px;height:40px}.premium-candidate-votes{font-size:13px}.premium-bar-chart{height:245px;gap:5px;padding-left:3px;padding-right:3px}.premium-bar-track{height:170px;width:min(42px,80%)}.premium-bar-value{font-size:9px}.premium-bar-label{font-size:9px}}
+              @media(max-width:600px){.premium-dashboard{padding:16px 12px 24px}.premium-created-by{font-size:10px;letter-spacing:1.5px;margin-bottom:10px}.premium-village-logo{width:84px;height:84px;align-self:center}.premium-hero{padding:21px 16px;display:flex;align-items:flex-start;flex-direction:column;border-radius:19px}.premium-hero-side{align-items:flex-start}.premium-hero-candidates{width:100%;gap:8px;align-items:flex-start}.premium-hero-candidates-title{text-align:left;font-size:17px}.premium-header-photo-frame{width:min(100%,240px);height:150px}.premium-clock{font-size:23px}.premium-clock-date{text-align:left}.premium-stats{gap:10px}.premium-stat{padding:15px;min-height:130px}.premium-stat-label{font-size:9px}.premium-stat-value{font-size:25px}.premium-panel{padding:16px}.premium-candidate{grid-template-columns:42px minmax(0,1fr) auto;gap:9px;padding:9px}.premium-candidate-photo{width:40px;height:40px}.premium-candidate-votes{font-size:13px}.premium-bar-chart{height:245px;gap:5px;padding-left:3px;padding-right:3px}.premium-bar-track{height:170px;width:min(42px,80%)}.premium-bar-value{font-size:9px}.premium-bar-label{font-size:9px}}
               /* PREMIUM PILKADES: emerald, navy, dan aksen emas */
               .premium-dashboard{background:radial-gradient(ellipse at 5% 4%,rgba(16,185,129,.22),transparent 31%),radial-gradient(ellipse at 96% 8%,rgba(212,164,75,.22),transparent 28%),radial-gradient(ellipse at 82% 88%,rgba(29,78,216,.13),transparent 32%),linear-gradient(135deg,#e7f5ee 0%,#edf3f8 48%,#fff7e8 100%)}
               .premium-dashboard:before{opacity:.16;background-image:radial-gradient(rgba(8,75,57,.35) .75px,transparent .75px);background-size:17px 17px}
@@ -2077,15 +2158,11 @@ if (showResetPassword) {
               </div>
               <div className="premium-hero-candidates">
                 <div className="premium-hero-candidates-title">{headerSettings.candidateTitle}</div>
-                {candidates.slice(0, 3).map((candidate, index) => (
-                  <div className="premium-hero-candidate" key={candidate.id || candidate.ballot_number || index}>
-                    <div className="premium-hero-candidate-photo" style={{background:candidateColors[index % candidateColors.length]}}>
-                      {candidate.photo_url ? <img src={candidate.photo_url} alt={candidate.full_name || candidate.name || 'Foto calon'} /> : (candidate.ballot_number || candidate.number || index + 1)}
-                    </div>
-                    <div className="premium-hero-candidate-number">CALON {String(candidate.ballot_number || candidate.number || index + 1).padStart(2, '0')}</div>
-                    <div className="premium-hero-candidate-name" title={candidate.full_name || candidate.name}>{candidate.full_name || candidate.name || 'Nama calon'}</div>
-                  </div>
-                ))}
+                <div className="premium-header-photo-frame">
+                  {headerPhoto
+                    ? <img src={headerPhoto} alt="Foto utama header Pilkades Pelangan" />
+                    : <div className="premium-header-photo-placeholder">FOTO HEADER BELUM DIUNGGAH</div>}
+                </div>
               </div>
               <div className="premium-hero-side">
                 <div className="premium-live"><i /> LIVE MONITORING</div>
@@ -2375,6 +2452,19 @@ if (showResetPassword) {
                   Hapus logo
                 </button>
               )}
+            </div>
+            <div className="panel" style={{ marginTop: '22px', padding: '24px', border: '1px solid #dbe7f3', borderRadius: '18px', background: '#fff' }}>
+              <h3 style={{ marginTop: 0 }}>Foto Utama Header Dashboard</h3>
+              <p style={{ color: '#64748b', fontSize: '13px', marginTop: 4 }}>Dashboard sekarang menampilkan satu foto utama. Unggah foto baru di sini untuk mengganti foto yang tampil di header.</p>
+              <div style={{ width: 'min(100%, 280px)', height: 170, padding: 5, border: '2px solid #d7b96f', borderRadius: 15, background: '#f1f5f9', display: 'grid', placeItems: 'center', overflow: 'hidden', margin: '14px 0' }}>
+                {headerPhoto ? <img src={headerPhoto} alt="Pratinjau foto header" style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 9 }} /> : <span style={{ color: '#64748b', fontSize: 12 }}>Belum ada foto header</span>}
+              </div>
+              <label className="upload-button" style={{ opacity: headerPhotoLoading ? .6 : 1, pointerEvents: headerPhotoLoading ? 'none' : 'auto' }}>
+                {headerPhotoLoading ? 'Mengunggah foto...' : 'Unggah / Ganti Foto Header'}
+                <input type="file" accept="image/jpeg,image/png,image/webp" onChange={handleHeaderPhotoUpload} hidden disabled={headerPhotoLoading} />
+              </label>
+              {headerPhoto && <button type="button" className="remove-button" style={{ marginLeft: 10 }} onClick={handleRemoveHeaderPhoto}>Hapus Foto Header</button>}
+              <p style={{ color: '#b45309', fontSize: 12, marginBottom: 0 }}>Format JPG, PNG, atau WebP. Maksimal 5 MB. Foto tersimpan di Supabase Storage agar dapat tampil di perangkat lain.</p>
             </div>
             <div className="panel" style={{ marginTop: '22px', padding: '24px', border: '1px solid #dbe7f3', borderRadius: '18px', background: '#fff' }}>
               <h3 style={{ marginTop: 0 }}>Atur Tampilan Header Dashboard</h3>
@@ -3901,7 +3991,7 @@ if (showResetPassword) {
         gap: '12px',
         flexWrap: 'wrap'
       }}>
-        {hasSubmittedReport && !isEditingSubmitted && (
+        {myAssignment && !isEditingSubmitted && (
           <button
             type="button"
             onClick={handleStartEditSubmitted}
