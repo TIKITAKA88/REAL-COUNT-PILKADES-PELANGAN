@@ -41,9 +41,6 @@ function App() {
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [logo, setLogo] = useState(() => localStorage.getItem('pilkades_village_logo') || null)
   const [logoPath, setLogoPath] = useState(() => localStorage.getItem('pilkades_village_logo_path') || null)
-  const [headerPhoto, setHeaderPhoto] = useState(null)
-  const [headerPhotoPath, setHeaderPhotoPath] = useState(null)
-  const [headerPhotoLoading, setHeaderPhotoLoading] = useState(false)
   // HEADER CUSTOM: gambar desain utuh sebagai latar belakang header dashboard
   const [headerBanner, setHeaderBanner] = useState(null)
   const [headerBannerPath, setHeaderBannerPath] = useState(null)
@@ -53,9 +50,8 @@ function App() {
       creator: localStorage.getItem('pilkades_header_creator') || 'CREATED BY AHMAD AFANDI',
       title: localStorage.getItem('pilkades_header_title') || 'REAL COUNT PILKADES PELANGAN',
       period: localStorage.getItem('pilkades_header_period') || 'PERIODE 2027 SD 2035',
-      candidateTitle: localStorage.getItem('pilkades_header_candidate_title') || 'KANDIDAT CALON KEPALA DESA PELANGAN',
       eyebrow: localStorage.getItem('pilkades_header_eyebrow') || 'SISTEM INFORMASI PEMILIHAN KEPALA DESA'
-    } } catch { return { creator: 'CREATED BY AHMAD AFANDI', title: 'REAL COUNT PILKADES PELANGAN', period: 'PERIODE 2027 SD 2035', candidateTitle: 'KANDIDAT CALON KEPALA DESA PELANGAN', eyebrow: 'SISTEM INFORMASI PEMILIHAN KEPALA DESA' } }
+    } } catch { return { creator: 'CREATED BY AHMAD AFANDI', title: 'REAL COUNT PILKADES PELANGAN', period: 'PERIODE 2027 SD 2035', eyebrow: 'SISTEM INFORMASI PEMILIHAN KEPALA DESA' } }
   })
   const [candidates, setCandidates] = useState([])
 const [candidateLoading, setCandidateLoading] = useState(false)
@@ -1483,30 +1479,6 @@ const handleDeleteCandidate = async (candidate) => {
 
   useEffect(() => {
     let isActive = true
-    const loadHeaderPhoto = async () => {
-      const { data, error } = await supabase.storage
-        .from('candidate-photos')
-        .list('village-logo', { limit: 100, sortBy: { column: 'created_at', order: 'desc' } })
-
-      if (!isActive || error || !data?.length) return
-      const latestPhoto = data
-        .filter(item => item.name && item.name.startsWith('header-dashboard-'))
-        .sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0))[0]
-      if (!latestPhoto) return
-
-      const path = `village-logo/${latestPhoto.name}`
-      const { data: publicData } = supabase.storage.from('candidate-photos').getPublicUrl(path)
-      if (publicData?.publicUrl && isActive) {
-        setHeaderPhoto(publicData.publicUrl)
-        setHeaderPhotoPath(path)
-      }
-    }
-    loadHeaderPhoto()
-    return () => { isActive = false }
-  }, [])
-
-  useEffect(() => {
-    let isActive = true
     const loadCustomHeaderBanner = async () => {
       // Satu nama objek tetap agar header yang diunggah Admin dapat tampil
       // pada semua perangkat tanpa bergantung pada localStorage.
@@ -1793,7 +1765,6 @@ if (showResetPassword) {
     localStorage.setItem('pilkades_header_creator', headerSettings.creator)
     localStorage.setItem('pilkades_header_title', headerSettings.title)
     localStorage.setItem('pilkades_header_period', headerSettings.period)
-    localStorage.setItem('pilkades_header_candidate_title', headerSettings.candidateTitle)
     localStorage.setItem('pilkades_header_eyebrow', headerSettings.eyebrow)
     alert('Pengaturan header berhasil disimpan pada perangkat/browser ini.')
   }
@@ -1847,62 +1818,6 @@ if (showResetPassword) {
     setLogoPath(null)
     localStorage.removeItem('pilkades_village_logo')
     localStorage.removeItem('pilkades_village_logo_path')
-  }
-
-  const handleHeaderPhotoUpload = async (event) => {
-    const file = event.target.files?.[0]
-    if (!file) return
-
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
-      alert('Foto header harus berformat JPG, PNG, atau WebP.')
-      event.target.value = ''
-      return
-    }
-    if (file.size > 5 * 1024 * 1024) {
-      alert('Ukuran foto header maksimal 5 MB.')
-      event.target.value = ''
-      return
-    }
-
-    setHeaderPhotoLoading(true)
-    const extension = file.name.split('.').pop()?.toLowerCase() || 'jpg'
-    const filePath = `village-logo/header-dashboard-${Date.now()}.${extension}`
-    const { error: uploadError } = await supabase.storage
-      .from('candidate-photos')
-      .upload(filePath, file, { upsert: false, contentType: file.type })
-
-    if (uploadError) {
-      alert('Gagal mengunggah foto header: ' + uploadError.message)
-      setHeaderPhotoLoading(false)
-      event.target.value = ''
-      return
-    }
-
-    const { data } = supabase.storage.from('candidate-photos').getPublicUrl(filePath)
-    if (!data?.publicUrl) {
-      alert('Foto berhasil diunggah, tetapi alamat foto tidak ditemukan.')
-      setHeaderPhotoLoading(false)
-      event.target.value = ''
-      return
-    }
-
-    setHeaderPhoto(data.publicUrl)
-    setHeaderPhotoPath(filePath)
-    setHeaderPhotoLoading(false)
-    event.target.value = ''
-    alert('Foto header berhasil diperbarui. Dashboard publik akan menampilkan foto baru.')
-  }
-
-  const handleRemoveHeaderPhoto = async () => {
-    if (!headerPhotoPath) return
-    const { error } = await supabase.storage.from('candidate-photos').remove([headerPhotoPath])
-    if (error) {
-      alert('Gagal menghapus foto header: ' + error.message)
-      return
-    }
-    setHeaderPhoto(null)
-    setHeaderPhotoPath(null)
-    alert('Foto header berhasil dihapus.')
   }
 
   // Unggah desain header custom dengan ukuran gambar bebas; tampilan akan
@@ -2081,7 +1996,7 @@ if (showResetPassword) {
               .premium-hero h1{font-size:clamp(25px,3vw,36px);line-height:1.15;margin:9px 0 8px;font-weight:850;color:#fff}
               .premium-hero p{margin:0;color:rgba(255,255,255,.84);font-size:14px}
               .premium-hero-side{display:flex;flex-direction:column;align-items:flex-end;gap:12px}
-              .premium-hero{display:grid;grid-template-columns:124px minmax(190px,1fr) minmax(285px,1.15fr) auto;align-items:center}
+              .premium-hero{display:grid;grid-template-columns:124px minmax(190px,1fr) auto;align-items:center}
               /* Emblem Desa Pelangan: bingkai emas 3D dengan efek medali premium */
               .premium-village-logo{position:relative;isolation:isolate;width:132px;height:132px;overflow:visible;display:grid;place-items:center;background:transparent;border:0;box-shadow:none;color:inherit;transform:none;transition:transform .3s ease,filter .3s ease;animation:villageLogoFloat 4s ease-in-out infinite}
               .premium-village-logo:before,.premium-village-logo:after{content:none;display:none}
@@ -2094,12 +2009,6 @@ if (showResetPassword) {
               @media(prefers-reduced-motion:reduce){.premium-village-logo{animation:none;transition:none}}
               .premium-created-by{width:100%;text-align:center;margin:0 auto 13px;color:#986d20;font-size:12px;font-weight:950;letter-spacing:2.4px;text-shadow:0 1px 0 #fff;animation:premiumCreatorBlink 1.15s steps(2,start) infinite}
               @keyframes premiumCreatorBlink{0%,49%{opacity:1}50%,100%{opacity:.22}}
-              .premium-hero-candidates{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-width:0;width:100%;position:relative;z-index:1}
-              .premium-hero-candidates-title{width:100%;text-align:center;color:#ff2525;font-size:20px;font-weight:1000;line-height:1.25;letter-spacing:1px;text-transform:uppercase;margin:0 0 5px;text-shadow:0 0 5px rgba(255,70,70,.55),0 2px 8px rgba(0,0,0,.35);animation:premiumCandidateBlink 1s ease-in-out infinite;overflow-wrap:anywhere}
-              @keyframes premiumCandidateBlink{0%,100%{opacity:1;text-shadow:0 0 7px rgba(255,45,45,.75),0 2px 8px rgba(0,0,0,.35)}50%{opacity:.38;text-shadow:0 0 2px rgba(255,45,45,.2)}}
-              .premium-header-photo-frame{width:min(100%,220px);height:148px;padding:5px;border:2px solid #e5c477;border-radius:17px;background:rgba(255,255,255,.12);box-shadow:0 8px 22px rgba(0,0,0,.24);overflow:hidden;display:grid;place-items:center}
-              .premium-header-photo-frame img{width:100%;height:100%;object-fit:cover;border-radius:11px}
-              .premium-header-photo-placeholder{font-size:12px;font-weight:800;color:#f4d99d;text-align:center;padding:15px}
               .premium-clock{font-size:25px;line-height:1;font-weight:900;letter-spacing:1px;color:#fff5d8;font-variant-numeric:tabular-nums;text-shadow:0 2px 12px rgba(0,0,0,.22)}
               .premium-clock-date{font-size:10px;color:rgba(255,255,255,.8);margin-top:6px;text-align:right}
               .premium-live{display:inline-flex;align-items:center;gap:8px;background:rgba(255,255,255,.17);border:1px solid rgba(255,255,255,.25);padding:9px 13px;border-radius:999px;font-size:11px;font-weight:800;letter-spacing:.8px;white-space:nowrap}
@@ -2172,8 +2081,8 @@ if (showResetPassword) {
               .premium-tps-status.pending{background:#fff3df;color:#bd781b}
               .premium-tps-table tfoot td{background:#eef5ff;color:#1f3f70;font-weight:900;border-bottom:0}
               .premium-empty{padding:25px 12px;text-align:center;color:#929daf;font-size:12px}
-              @media(max-width:1050px){.premium-hero{grid-template-columns:100px minmax(0,1fr) auto}.premium-village-logo{width:92px;height:92px}.premium-hero-candidates{grid-column:1/-1;grid-row:2}.premium-hero-side{grid-column:3;grid-row:1}.premium-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.premium-main-grid,.premium-bottom-grid{grid-template-columns:1fr}.premium-hero-candidates{grid-column:1/-1;grid-row:2;justify-content:flex-start}.premium-hero-side{grid-column:3;grid-row:1}}
-              @media(max-width:600px){.premium-dashboard{padding:16px 12px 24px}.premium-created-by{font-size:10px;letter-spacing:1.5px;margin-bottom:10px}.premium-village-logo{width:84px;height:84px;align-self:center}.premium-hero{padding:21px 16px;display:flex;align-items:flex-start;flex-direction:column;border-radius:19px}.premium-hero-side{align-items:flex-start}.premium-hero-candidates{width:100%;gap:8px;align-items:flex-start}.premium-hero-candidates-title{text-align:left;font-size:17px}.premium-header-photo-frame{width:min(100%,240px);height:150px}.premium-clock{font-size:23px}.premium-clock-date{text-align:left}.premium-stats{gap:10px}.premium-stat{padding:15px;min-height:130px}.premium-stat-label{font-size:9px}.premium-stat-value{font-size:25px}.premium-panel{padding:16px}.premium-candidate{grid-template-columns:42px minmax(0,1fr) auto;gap:9px;padding:9px}.premium-candidate-photo{width:40px;height:40px}.premium-candidate-votes{font-size:13px}.premium-bar-chart{height:245px;gap:5px;padding-left:3px;padding-right:3px}.premium-bar-track{height:170px;width:min(42px,80%)}.premium-bar-value{font-size:9px}.premium-bar-label{font-size:9px}}
+              @media(max-width:1050px){.premium-hero{grid-template-columns:100px minmax(0,1fr) auto}.premium-village-logo{width:92px;height:92px}.premium-hero-side{grid-column:3;grid-row:1}.premium-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.premium-main-grid,.premium-bottom-grid{grid-template-columns:1fr}}
+              @media(max-width:600px){.premium-dashboard{padding:16px 12px 24px}.premium-created-by{font-size:10px;letter-spacing:1.5px;margin-bottom:10px}.premium-village-logo{width:84px;height:84px;align-self:center}.premium-hero{padding:21px 16px;display:flex;align-items:flex-start;flex-direction:column;border-radius:19px}.premium-hero-side{align-items:flex-start}.premium-clock{font-size:23px}.premium-clock-date{text-align:left}.premium-stats{gap:10px}.premium-stat{padding:15px;min-height:130px}.premium-stat-label{font-size:9px}.premium-stat-value{font-size:25px}.premium-panel{padding:16px}.premium-candidate{grid-template-columns:42px minmax(0,1fr) auto;gap:9px;padding:9px}.premium-candidate-photo{width:40px;height:40px}.premium-candidate-votes{font-size:13px}.premium-bar-chart{height:245px;gap:5px;padding-left:3px;padding-right:3px}.premium-bar-track{height:170px;width:min(42px,80%)}.premium-bar-value{font-size:9px}.premium-bar-label{font-size:9px}}
               /* PREMIUM PILKADES: emerald, navy, dan aksen emas */
               .premium-dashboard{background:radial-gradient(ellipse at 5% 4%,rgba(16,185,129,.22),transparent 31%),radial-gradient(ellipse at 96% 8%,rgba(212,164,75,.22),transparent 28%),radial-gradient(ellipse at 82% 88%,rgba(29,78,216,.13),transparent 32%),linear-gradient(135deg,#e7f5ee 0%,#edf3f8 48%,#fff7e8 100%)}
               .premium-dashboard:before{opacity:.16;background-image:radial-gradient(rgba(8,75,57,.35) .75px,transparent .75px);background-size:17px 17px}
@@ -2234,10 +2143,6 @@ if (showResetPassword) {
               .premium-tps-status.pending{background:#fff1d8;color:#a66b17}
               .premium-tps-table tfoot td{background:linear-gradient(100deg,#e2f1e6,#fff1d8);color:#174b38;border-top:1px solid #d8c18a}
               .premium-empty{color:#819387}
-              /* Foto calon di header: kotak penuh, bukan lingkaran */
-              .premium-hero-candidate-photo{width:78px;height:78px;border-radius:10px;margin:0 auto 9px;border:2px solid #e5c477;box-shadow:0 5px 16px rgba(0,0,0,.25)}
-              .premium-hero-candidate-photo img{width:100%;height:100%;display:block;object-fit:cover;border-radius:8px}
-              @media(max-width:600px){.premium-hero-candidate-photo{width:64px;height:64px;border-radius:9px}.premium-hero-candidate-photo img{border-radius:7px}}
               .premium-fullscreen-button,.premium-pdf-button{display:inline-flex;align-items:center;justify-content:center;gap:7px;border:1px solid rgba(239,211,151,.55);border-radius:10px;padding:9px 12px;font-size:10px;font-weight:850;letter-spacing:.45px;cursor:pointer;transition:transform .18s ease,filter .18s ease}
               .premium-fullscreen-button{background:rgba(255,255,255,.14);color:#fff5d9}
               .premium-fullscreen-button:hover,.premium-pdf-button:hover{transform:translateY(-2px);filter:brightness(1.08)}
@@ -2268,14 +2173,6 @@ if (showResetPassword) {
                 <div className="premium-period-marquee" aria-label={headerSettings.period}>
                 <span>✦ {headerSettings.period} ✦</span>
               </div>
-              </div>
-              <div className="premium-hero-candidates">
-                <div className="premium-hero-candidates-title">{headerSettings.candidateTitle}</div>
-                <div className="premium-header-photo-frame">
-                  {headerPhoto
-                    ? <img src={headerPhoto} alt="Foto utama header Pilkades Pelangan" />
-                    : <div className="premium-header-photo-placeholder">FOTO HEADER BELUM DIUNGGAH</div>}
-                </div>
               </div>
               <div className="premium-hero-side">
                 <div className="premium-live"><i /> LIVE MONITORING</div>
@@ -2569,7 +2466,7 @@ if (showResetPassword) {
             <div className="panel" style={{ marginTop: '22px', padding: '24px', border: '1px solid #dbe7f3', borderRadius: '18px', background: '#fff' }}>
               <h3 style={{ marginTop: 0 }}>Desain Header Custom (Latar Belakang Dashboard)</h3>
               <p style={{ color: '#64748b', fontSize: '13px', marginTop: 4 }}>
-                Unggah desain header buatan sendiri. Gambar akan menjadi latar belakang header Dashboard dan menyesuaikan ukuran header yang sekarang tanpa mengubah tata letak, logo, tulisan, foto utama, atau jam.
+                Unggah desain header buatan sendiri. Gambar akan menjadi latar belakang header Dashboard dan menyesuaikan ukuran header yang sekarang tanpa mengubah tata letak, logo, tulisan, atau jam.
               </p>
               <div style={{ width: '100%', aspectRatio: '16 / 5', minHeight: 130, maxHeight: 260, border: '2px solid #d7b96f', borderRadius: 15, background: headerBanner ? `linear-gradient(rgba(3,22,42,.22),rgba(3,22,42,.22)), url("${headerBanner}") center / cover no-repeat` : 'linear-gradient(115deg,#073b32 0%,#08765b 48%,#173d59 100%)', display: 'grid', placeItems: 'center', overflow: 'hidden', margin: '14px 0', color: '#fff', textAlign: 'center', padding: 12, boxSizing: 'border-box' }}>
                 {!headerBanner && <span style={{ fontSize: 13, fontWeight: 800 }}>PRATINJAU HEADER BAWAAN APLIKASI</span>}
@@ -2584,19 +2481,6 @@ if (showResetPassword) {
               <p style={{ color: '#b45309', fontSize: 12, marginBottom: 0, marginTop: 12 }}>Format JPG, PNG, atau WebP. Maksimal 5 MB. Disarankan desain horizontal 16:5 atau rasio serupa. Gambar disimpan di Supabase Storage agar dapat digunakan pada perangkat lain.</p>
             </div>
             <div className="panel" style={{ marginTop: '22px', padding: '24px', border: '1px solid #dbe7f3', borderRadius: '18px', background: '#fff' }}>
-              <h3 style={{ marginTop: 0 }}>Foto Utama Header Dashboard</h3>
-              <p style={{ color: '#64748b', fontSize: '13px', marginTop: 4 }}>Dashboard sekarang menampilkan satu foto utama. Unggah foto baru di sini untuk mengganti foto yang tampil di header.</p>
-              <div style={{ width: 'min(100%, 280px)', height: 170, padding: 5, border: '2px solid #d7b96f', borderRadius: 15, background: '#f1f5f9', display: 'grid', placeItems: 'center', overflow: 'hidden', margin: '14px 0' }}>
-                {headerPhoto ? <img src={headerPhoto} alt="Pratinjau foto header" style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 9 }} /> : <span style={{ color: '#64748b', fontSize: 12 }}>Belum ada foto header</span>}
-              </div>
-              <label className="upload-button" style={{ opacity: headerPhotoLoading ? .6 : 1, pointerEvents: headerPhotoLoading ? 'none' : 'auto' }}>
-                {headerPhotoLoading ? 'Mengunggah foto...' : 'Unggah / Ganti Foto Header'}
-                <input type="file" accept="image/jpeg,image/png,image/webp" onChange={handleHeaderPhotoUpload} hidden disabled={headerPhotoLoading} />
-              </label>
-              {headerPhoto && <button type="button" className="remove-button" style={{ marginLeft: 10 }} onClick={handleRemoveHeaderPhoto}>Hapus Foto Header</button>}
-              <p style={{ color: '#b45309', fontSize: 12, marginBottom: 0 }}>Format JPG, PNG, atau WebP. Maksimal 5 MB. Foto tersimpan di Supabase Storage agar dapat tampil di perangkat lain.</p>
-            </div>
-            <div className="panel" style={{ marginTop: '22px', padding: '24px', border: '1px solid #dbe7f3', borderRadius: '18px', background: '#fff' }}>
               <h3 style={{ marginTop: 0 }}>Atur Tampilan Header Dashboard</h3>
               <p style={{ color: '#64748b', fontSize: '13px', marginTop: 4 }}>Ubah tulisan yang tampil di bagian paling atas Dashboard. Tekan Simpan setelah selesai.</p>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(230px,1fr))', gap: '14px' }}>
@@ -2605,7 +2489,6 @@ if (showResetPassword) {
                   ['eyebrow', 'Tulisan kecil di atas judul'],
                   ['title', 'Judul utama Dashboard'],
                   ['period', 'Teks periode berjalan'],
-                  ['candidateTitle', 'Judul di atas foto calon']
                 ].map(([key, label]) => (
                   <label key={key} style={{ display: 'flex', flexDirection: 'column', gap: 7, color: '#334155', fontSize: 12, fontWeight: 800 }}>
                     {label}
@@ -2617,7 +2500,7 @@ if (showResetPassword) {
                 <button type="button" className="upload-button" onClick={handleSaveHeaderSettings}>Simpan Pengaturan Header</button>
                 <button type="button" className="view-button" onClick={() => setActiveMenu('Data Calon')}>Edit Nama & Foto Calon</button>
               </div>
-              <p style={{ color: '#b45309', fontSize: 12, marginBottom: 0 }}>Catatan: perubahan teks saat ini tersimpan di browser/perangkat yang digunakan. Logo dan foto calon dikelola melalui unggah logo dan menu Data Calon.</p>
+              <p style={{ color: '#b45309', fontSize: 12, marginBottom: 0 }}>Catatan: perubahan teks saat ini tersimpan di browser/perangkat yang digunakan. Foto calon tetap dikelola melalui menu Data Calon.</p>
             </div>
             <div
   className="panel"
