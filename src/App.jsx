@@ -113,6 +113,11 @@ const [voteForm, setVoteForm] = useState({
   additional_votes: '',
   unused_votes: ''
 })
+// STATUS EDIT LAPORAN YANG SUDAH TERKIRIM
+const [hasSubmittedReport, setHasSubmittedReport] = useState(false)
+const [isEditingSubmitted, setIsEditingSubmitted] = useState(false)
+const [editingSubmissionId, setEditingSubmissionId] = useState(null)
+const [editOriginalData, setEditOriginalData] = useState(null)
 
 // STATE FOTO C1 PLENO
 const [c1PlenoFile, setC1PlenoFile] = useState(null)
@@ -489,6 +494,97 @@ const loadMyAssignment = async (userId) => {
   }
 
   setMyAssignment(data || null)
+  setHasSubmittedReport(false)
+  setIsEditingSubmitted(false)
+  setEditingSubmissionId(null)
+  setEditOriginalData(null)
+
+  if (data?.tps_id) {
+    const { data: submittedData, error: submittedError } = await supabase
+      .from('tps_submissions')
+      .select('id')
+      .eq('tps_id', data.tps_id)
+      .eq('status', 'submitted')
+      .maybeSingle()
+
+    if (submittedError) {
+      console.error('Gagal memeriksa laporan terkirim:', submittedError)
+    } else {
+      setHasSubmittedReport(!!submittedData)
+    }
+  }
+}
+
+// MEMUAT HASIL TERKIRIM UNTUK DIEDIT OLEH SAKSI PEMILIK TPS
+const handleStartEditSubmitted = async () => {
+  if (!myAssignment || !user) {
+    alert('TPS atau akun saksi belum tersedia.')
+    return
+  }
+
+  const { data: submission, error: submissionError } = await supabase
+    .from('tps_submissions')
+    .select('id, status, submitted_by, valid_votes, invalid_votes, additional_votes, unused_votes')
+    .eq('tps_id', myAssignment.tps_id)
+    .eq('status', 'submitted')
+    .maybeSingle()
+
+  if (submissionError) {
+    alert('Gagal mengambil hasil yang akan diedit: ' + submissionError.message)
+    return
+  }
+
+  if (!submission) {
+    alert('Belum ada hasil terkirim untuk TPS ini.')
+    setHasSubmittedReport(false)
+    return
+  }
+
+  if (submission.submitted_by !== user.id) {
+    alert('Hasil TPS ini bukan milik akun saksi yang sedang login.')
+    return
+  }
+
+  const { data: savedVotes, error: votesError } = await supabase
+    .from('candidate_votes')
+    .select('candidate_id, votes')
+    .eq('submission_id', submission.id)
+
+  if (votesError) {
+    alert('Gagal mengambil rincian suara calon: ' + votesError.message)
+    return
+  }
+
+  const candidateValues = {}
+  candidates.forEach(candidate => {
+    const saved = (savedVotes || []).find(item => item.candidate_id === candidate.id)
+    candidateValues[candidate.id] = String(saved?.votes ?? 0)
+  })
+
+  const formValues = {
+    valid_votes: String(submission.valid_votes ?? 0),
+    invalid_votes: String(submission.invalid_votes ?? 0),
+    additional_votes: String(submission.additional_votes ?? 0),
+    unused_votes: String(submission.unused_votes ?? 0)
+  }
+
+  setVoteForm(formValues)
+  setCandidateVoteForm(candidateValues)
+  setEditOriginalData({ voteForm: formValues, candidateVoteForm: candidateValues })
+  setEditingSubmissionId(submission.id)
+  setIsEditingSubmitted(true)
+  window.scrollTo({ top: 0, behavior: 'smooth' })
+}
+
+// MEMBATALKAN EDIT DAN MENGEMBALIKAN NILAI ASLI YANG TERSIMPAN
+const handleCancelEditSubmitted = () => {
+  if (editOriginalData) {
+    setVoteForm(editOriginalData.voteForm)
+    setCandidateVoteForm(editOriginalData.candidateVoteForm)
+  }
+  setIsEditingSubmitted(false)
+  setEditingSubmissionId(null)
+  setEditOriginalData(null)
 }
 
 // MENYIMPAN HASIL SUARA SAKSI
@@ -555,8 +651,17 @@ const handleSaveDraft = async () => {
     return
   }
 
-  if (existing && existing.status === 'submitted') {
-    alert('Hasil TPS ini sudah dikirim dan tidak dapat diedit.')
+  if (
+    existing &&
+    existing.status === 'submitted' &&
+    (!isEditingSubmitted || editingSubmissionId !== existing.id)
+  ) {
+    alert('Hasil TPS ini sudah dikirim. Tekan tombol EDIT terlebih dahulu untuk memperbaikinya.')
+    return
+  }
+
+  if (isEditingSubmitted && (!existing || existing.id !== editingSubmissionId)) {
+    alert('Laporan yang akan diedit tidak cocok dengan data TPS. Muat ulang halaman lalu coba kembali.')
     return
   }
 
@@ -660,7 +765,16 @@ console.log('DIAGNOSTIK SIMPAN:', {
 
   await loadCandidates()
 
-  alert('BERHASIL! Hasil suara telah dikirim dan masuk ke Dashboard.')
+  if (isEditingSubmitted) {
+    setIsEditingSubmitted(false)
+    setEditingSubmissionId(null)
+    setEditOriginalData(null)
+    setHasSubmittedReport(true)
+    alert('BERHASIL! Perubahan hasil suara telah disimpan dan Dashboard diperbarui.')
+  } else {
+    setHasSubmittedReport(true)
+    alert('BERHASIL! Hasil suara telah dikirim dan masuk ke Dashboard.')
+  }
 }
 
 // MENGUPLOAD FOTO C1 PLENO
@@ -3783,14 +3897,55 @@ if (showResetPassword) {
       <div style={{
         marginTop: '26px',
         display: 'flex',
-        justifyContent: 'flex-end'
+        justifyContent: 'flex-end',
+        gap: '12px',
+        flexWrap: 'wrap'
       }}>
+        {hasSubmittedReport && !isEditingSubmitted && (
+          <button
+            type="button"
+            onClick={handleStartEditSubmitted}
+            style={{
+              padding: '15px 28px',
+              background: '#f59e0b',
+              color: '#fff',
+              border: 'none',
+              borderRadius: '10px',
+              fontSize: '15px',
+              fontWeight: 'bold',
+              cursor: 'pointer',
+              boxShadow: '0 4px 10px rgba(245,158,11,0.2)'
+            }}
+          >
+            ✏️ EDIT HASIL
+          </button>
+        )}
+
+        {isEditingSubmitted && (
+          <button
+            type="button"
+            onClick={handleCancelEditSubmitted}
+            style={{
+              padding: '15px 24px',
+              background: '#64748b',
+              color: '#fff',
+              border: 'none',
+              borderRadius: '10px',
+              fontSize: '15px',
+              fontWeight: 'bold',
+              cursor: 'pointer'
+            }}
+          >
+            BATAL EDIT
+          </button>
+        )}
+
         <button
           type="button"
           onClick={handleSaveDraft}
           style={{
             padding: '15px 36px',
-            background: '#0d9488',
+            background: isEditingSubmitted ? '#2563eb' : '#0d9488',
             color: '#fff',
             border: 'none',
             borderRadius: '10px',
@@ -3800,7 +3955,7 @@ if (showResetPassword) {
             boxShadow: '0 4px 10px rgba(13,148,136,0.2)'
           }}
         >
-          💾 SIMPAN HASIL SUARA
+          {isEditingSubmitted ? '💾 SIMPAN PERUBAHAN' : '💾 SIMPAN HASIL SUARA'}
         </button>
       </div>
     </div>
