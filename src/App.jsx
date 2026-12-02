@@ -1993,7 +1993,9 @@ if (showResetPassword) {
               .premium-hero:before{width:280px;height:280px;right:18%;top:-190px}.premium-hero:after{width:190px;height:190px;right:-55px;bottom:-115px}
               .premium-hero-content,.premium-hero-side{position:relative;z-index:1}
               .premium-eyebrow{font-size:11px;font-weight:800;letter-spacing:2px;opacity:.82}
-              .premium-hero h1{font-size:clamp(25px,3vw,36px);line-height:1.15;margin:9px 0 8px;font-weight:850;color:#fff}
+              .premium-hero h1{font-size:clamp(25px,3vw,36px);line-height:1.15;margin:9px 0 8px;font-weight:950;color:#fff;letter-spacing:.8px;position:relative;isolation:isolate;transform:perspective(520px) translateZ(0);transform-style:preserve-3d;text-shadow:1px 1px 0 #d9e8ff,2px 2px 0 #8fb5dc,3px 3px 0 #527da9,4px 4px 0 rgba(10,35,66,.9),0 0 7px rgba(255,255,255,.95),0 0 17px rgba(115,205,255,.9),0 0 30px rgba(56,160,255,.75);animation:premiumTitleGlowBlink 2.2s ease-in-out infinite}
+              @keyframes premiumTitleGlowBlink{0%,100%{opacity:1;filter:brightness(1.08);text-shadow:1px 1px 0 #d9e8ff,2px 2px 0 #8fb5dc,3px 3px 0 #527da9,4px 4px 0 rgba(10,35,66,.9),0 0 7px rgba(255,255,255,.95),0 0 17px rgba(115,205,255,.9),0 0 30px rgba(56,160,255,.75)}50%{opacity:.82;filter:brightness(1.65);text-shadow:1px 1px 0 #fff,2px 2px 0 #b9e9ff,3px 3px 0 #72b9e8,4px 4px 0 rgba(10,35,66,.95),0 0 12px #fff,0 0 25px #8de2ff,0 0 42px #42baff}}
+              @media(prefers-reduced-motion:reduce){.premium-hero h1{animation:none}}
               .premium-hero p{margin:0;color:rgba(255,255,255,.84);font-size:14px}
               .premium-hero-side{display:flex;flex-direction:column;align-items:flex-end;gap:12px}
               .premium-hero{display:grid;grid-template-columns:124px minmax(190px,1fr) auto;align-items:center}
@@ -2169,7 +2171,7 @@ if (showResetPassword) {
               </div>
               <div className="premium-hero-content">
                 <div className="premium-eyebrow">{headerSettings.eyebrow}</div>
-                <h1>{headerSettings.title}</h1>
+                <h1 className="premium-title-3d">{headerSettings.title}</h1>
                 <div className="premium-period-marquee" aria-label={headerSettings.period}>
                 <span>✦ {headerSettings.period} ✦</span>
               </div>
