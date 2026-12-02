@@ -44,6 +44,10 @@ function App() {
   const [headerPhoto, setHeaderPhoto] = useState(null)
   const [headerPhotoPath, setHeaderPhotoPath] = useState(null)
   const [headerPhotoLoading, setHeaderPhotoLoading] = useState(false)
+  // HEADER CUSTOM: gambar desain utuh sebagai latar belakang header dashboard
+  const [headerBanner, setHeaderBanner] = useState(null)
+  const [headerBannerPath, setHeaderBannerPath] = useState(null)
+  const [headerBannerLoading, setHeaderBannerLoading] = useState(false)
   const [headerSettings, setHeaderSettings] = useState(() => {
     try { return {
       creator: localStorage.getItem('pilkades_header_creator') || 'CREATED BY AHMAD AFANDI',
@@ -1502,6 +1506,35 @@ const handleDeleteCandidate = async (candidate) => {
   }, [])
 
   useEffect(() => {
+    let isActive = true
+    const loadCustomHeaderBanner = async () => {
+      // Satu nama objek tetap agar header yang diunggah Admin dapat tampil
+      // pada semua perangkat tanpa bergantung pada localStorage.
+      const { data, error } = await supabase.storage
+        .from('candidate-photos')
+        .list('header-custom', { limit: 100, sortBy: { column: 'created_at', order: 'desc' } })
+
+      if (!isActive || error || !data?.length) return
+      const latestBanner = data
+        .filter(item => item.name && item.name.startsWith('dashboard-header-'))
+        .sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0))[0]
+      if (!latestBanner) return
+
+      const path = `header-custom/${latestBanner.name}`
+      const { data: publicData } = supabase.storage
+        .from('candidate-photos')
+        .getPublicUrl(path)
+
+      if (publicData?.publicUrl && isActive) {
+        setHeaderBanner(`${publicData.publicUrl}?v=${Date.now()}`)
+        setHeaderBannerPath(path)
+      }
+    }
+    loadCustomHeaderBanner()
+    return () => { isActive = false }
+  }, [])
+
+  useEffect(() => {
     const clockInterval = setInterval(() => setDashboardClock(new Date()), 1000)
     return () => clearInterval(clockInterval)
   }, [])
@@ -1872,6 +1905,78 @@ if (showResetPassword) {
     alert('Foto header berhasil dihapus.')
   }
 
+  // Unggah desain header custom dengan ukuran gambar bebas; tampilan akan
+  // mengikuti ukuran header yang sudah ada menggunakan background-size: cover.
+  const handleCustomHeaderUpload = async (event) => {
+    const file = event.target.files?.[0]
+    if (!file) return
+
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      alert('Desain header harus berformat JPG, PNG, atau WebP.')
+      event.target.value = ''
+      return
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      alert('Ukuran desain header maksimal 5 MB.')
+      event.target.value = ''
+      return
+    }
+
+    setHeaderBannerLoading(true)
+    try {
+      const extension = file.name.split('.').pop()?.toLowerCase() || 'jpg'
+      const filePath = `header-custom/dashboard-header-${Date.now()}.${extension}`
+      const { error: uploadError } = await supabase.storage
+        .from('candidate-photos')
+        .upload(filePath, file, {
+          upsert: false,
+          contentType: file.type,
+          cacheControl: '0'
+        })
+
+      if (uploadError) throw uploadError
+
+      const { data: publicData } = supabase.storage
+        .from('candidate-photos')
+        .getPublicUrl(filePath)
+
+      if (!publicData?.publicUrl) throw new Error('Alamat gambar header tidak ditemukan.')
+
+      setHeaderBanner(`${publicData.publicUrl}?v=${Date.now()}`)
+      setHeaderBannerPath(filePath)
+      alert('Desain header custom berhasil disimpan dan akan tampil pada Dashboard di semua perangkat.')
+    } catch (error) {
+      console.error('Gagal mengunggah desain header:', error)
+      alert('Gagal mengunggah desain header: ' + (error.message || 'Kesalahan tidak diketahui.'))
+    } finally {
+      setHeaderBannerLoading(false)
+      event.target.value = ''
+    }
+  }
+
+  const handleResetCustomHeader = async () => {
+    const confirmed = window.confirm('Kembalikan header ke desain warna bawaan aplikasi?')
+    if (!confirmed) return
+
+    setHeaderBannerLoading(true)
+    try {
+      if (headerBannerPath) {
+        const { error } = await supabase.storage
+          .from('candidate-photos')
+          .remove([headerBannerPath])
+        if (error) throw error
+      }
+      setHeaderBanner(null)
+      setHeaderBannerPath(null)
+      alert('Desain header bawaan aplikasi berhasil dipulihkan.')
+    } catch (error) {
+      console.error('Gagal mengembalikan header bawaan:', error)
+      alert('Gagal mengembalikan header: ' + (error.message || 'Kesalahan tidak diketahui.'))
+    } finally {
+      setHeaderBannerLoading(false)
+    }
+  }
+
   return (
     <div className="app-shell">
       <aside className={`sidebar ${sidebarOpen ? 'sidebar-open' : ''}`}>
@@ -2145,7 +2250,15 @@ if (showResetPassword) {
             `}</style>
 
             <div className="premium-created-by">✦ {headerSettings.creator} ✦</div>
-            <div className="premium-hero">
+            <div
+              className="premium-hero"
+              style={headerBanner ? {
+                backgroundImage: `linear-gradient(110deg, rgba(3, 22, 42, .48), rgba(5, 35, 55, .32)), url("${headerBanner}")`,
+                backgroundSize: 'cover',
+                backgroundPosition: 'center center',
+                backgroundRepeat: 'no-repeat'
+              } : undefined}
+            >
               <div className="premium-village-logo">
                 {logo ? <img src={logo} alt="Logo Desa Pelangan" /> : <Vote size={58} />}
               </div>
@@ -2452,6 +2565,23 @@ if (showResetPassword) {
                   Hapus logo
                 </button>
               )}
+            </div>
+            <div className="panel" style={{ marginTop: '22px', padding: '24px', border: '1px solid #dbe7f3', borderRadius: '18px', background: '#fff' }}>
+              <h3 style={{ marginTop: 0 }}>Desain Header Custom (Latar Belakang Dashboard)</h3>
+              <p style={{ color: '#64748b', fontSize: '13px', marginTop: 4 }}>
+                Unggah desain header buatan sendiri. Gambar akan menjadi latar belakang header Dashboard dan menyesuaikan ukuran header yang sekarang tanpa mengubah tata letak, logo, tulisan, foto utama, atau jam.
+              </p>
+              <div style={{ width: '100%', aspectRatio: '16 / 5', minHeight: 130, maxHeight: 260, border: '2px solid #d7b96f', borderRadius: 15, background: headerBanner ? `linear-gradient(rgba(3,22,42,.22),rgba(3,22,42,.22)), url("${headerBanner}") center / cover no-repeat` : 'linear-gradient(115deg,#073b32 0%,#08765b 48%,#173d59 100%)', display: 'grid', placeItems: 'center', overflow: 'hidden', margin: '14px 0', color: '#fff', textAlign: 'center', padding: 12, boxSizing: 'border-box' }}>
+                {!headerBanner && <span style={{ fontSize: 13, fontWeight: 800 }}>PRATINJAU HEADER BAWAAN APLIKASI</span>}
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
+                <label className="upload-button" style={{ opacity: headerBannerLoading ? .6 : 1, pointerEvents: headerBannerLoading ? 'none' : 'auto' }}>
+                  {headerBannerLoading ? 'Memproses desain...' : headerBanner ? 'Ganti Desain Header' : 'Unggah Desain Header'}
+                  <input type="file" accept="image/jpeg,image/png,image/webp" onChange={handleCustomHeaderUpload} hidden disabled={headerBannerLoading} />
+                </label>
+                {headerBanner && <button type="button" className="remove-button" onClick={handleResetCustomHeader} disabled={headerBannerLoading}>Kembalikan Header Default</button>}
+              </div>
+              <p style={{ color: '#b45309', fontSize: 12, marginBottom: 0, marginTop: 12 }}>Format JPG, PNG, atau WebP. Maksimal 5 MB. Disarankan desain horizontal 16:5 atau rasio serupa. Gambar disimpan di Supabase Storage agar dapat digunakan pada perangkat lain.</p>
             </div>
             <div className="panel" style={{ marginTop: '22px', padding: '24px', border: '1px solid #dbe7f3', borderRadius: '18px', background: '#fff' }}>
               <h3 style={{ marginTop: 0 }}>Foto Utama Header Dashboard</h3>
