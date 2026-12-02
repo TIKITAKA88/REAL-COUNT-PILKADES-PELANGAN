@@ -587,6 +587,19 @@ const handleSaveDraft = async () => {
       return
     }
   } else {
+    const { data: authData, error: authError } =
+  await supabase.auth.getSession()
+
+console.log('DIAGNOSTIK SIMPAN:', {
+  userId: user?.id,
+  sessionUserId: authData?.session?.user?.id,
+  hasSession: !!authData?.session,
+  authError: authError?.message,
+  tpsId: myAssignment?.tps_id,
+  submittedBy: user?.id,
+  status: 'draft'
+})
+
     const { data, error } = await supabase
       .from('tps_submissions')
       .insert({
