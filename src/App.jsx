@@ -2093,7 +2093,45 @@ if (showResetPassword) {
               .premium-hero:before{width:390px;height:390px;right:13%;top:-260px;border:1px solid rgba(246,214,145,.3);box-shadow:0 0 0 24px rgba(246,214,145,.045),0 0 0 52px rgba(246,214,145,.035)}
               .premium-hero:after{background:rgba(223,181,94,.14);border:1px solid rgba(246,214,145,.25)}
               .premium-eyebrow{color:#f2d99d;letter-spacing:2.2px}
-              .premium-hero h1{text-shadow:0 3px 15px rgba(0,0,0,.2)}
+              /* LUXURY TITLE: emas champagne metalik, kedalaman 3D, dan kilau bergerak */
+              .premium-hero h1{
+                position:relative;
+                display:inline-block;
+                max-width:100%;
+                font-size:clamp(27px,3.35vw,43px);
+                line-height:1.12;
+                font-weight:1000;
+                letter-spacing:clamp(.6px,.16vw,2px);
+                color:#f9e7ad;
+                background:linear-gradient(180deg,#fffef1 0%,#fff1b8 13%,#e6bd63 29%,#fff5cf 43%,#bd8730 57%,#ffe8a0 72%,#9b671f 87%,#fff0bd 100%);
+                background-size:100% 220%;
+                -webkit-background-clip:text;
+                background-clip:text;
+                -webkit-text-fill-color:transparent;
+                -webkit-text-stroke:1px rgba(255,239,190,.62);
+                filter:drop-shadow(0 1px 0 #fff4c9) drop-shadow(0 3px 0 #a8792c) drop-shadow(0 5px 0 #65451c) drop-shadow(0 8px 9px rgba(0,0,0,.48)) drop-shadow(0 0 13px rgba(255,218,125,.42));
+                text-shadow:none;
+                transform:perspective(700px) rotateX(3deg);
+                animation:luxuryTitleShine 4.8s ease-in-out infinite;
+              }
+              .premium-hero h1:after{
+                content:"";
+                position:absolute;
+                inset:-8% -3%;
+                pointer-events:none;
+                background:linear-gradient(112deg,transparent 0%,transparent 39%,rgba(255,255,255,0) 43%,rgba(255,255,245,.88) 49%,rgba(255,226,153,.52) 52%,transparent 59%,transparent 100%);
+                background-size:240% 100%;
+                mix-blend-mode:screen;
+                opacity:.72;
+                animation:luxuryTitleSweep 5.5s ease-in-out infinite;
+              }
+              @keyframes luxuryTitleShine{
+                0%,100%{background-position:50% 0%;filter:drop-shadow(0 1px 0 #fff4c9) drop-shadow(0 3px 0 #a8792c) drop-shadow(0 5px 0 #65451c) drop-shadow(0 8px 9px rgba(0,0,0,.48)) drop-shadow(0 0 12px rgba(255,218,125,.35));transform:perspective(700px) rotateX(3deg) translateY(0)}
+                50%{background-position:50% 100%;filter:drop-shadow(0 1px 0 #fff) drop-shadow(0 3px 0 #c18d36) drop-shadow(0 5px 0 #76501c) drop-shadow(0 9px 12px rgba(0,0,0,.5)) drop-shadow(0 0 23px rgba(255,226,151,.72));transform:perspective(700px) rotateX(0deg) translateY(-1px)}
+              }
+              @keyframes luxuryTitleSweep{0%,18%{background-position:150% 0;opacity:0}35%{opacity:.78}62%{background-position:-80% 0;opacity:.68}78%,100%{background-position:-100% 0;opacity:0}}
+              @media(max-width:600px){.premium-hero h1{font-size:clamp(24px,7vw,34px);letter-spacing:.5px;-webkit-text-stroke:.65px rgba(255,239,190,.55)}}
+              @media(prefers-reduced-motion:reduce){.premium-hero h1,.premium-hero h1:after{animation:none}}
               .premium-period-marquee{width:100%;max-width:440px;overflow:hidden;white-space:nowrap;margin-top:10px;padding:7px 0;border-top:1px solid rgba(246,214,145,.38);border-bottom:1px solid rgba(246,214,145,.38)}
               .premium-period-marquee span{display:inline-block;padding-left:100%;font-size:15px;font-weight:900;letter-spacing:2.5px;color:#f8dfa0;text-shadow:0 2px 9px rgba(0,0,0,.25);animation:premiumPeriodScroll 13s linear infinite}
               @keyframes premiumPeriodScroll{0%{transform:translateX(0)}100%{transform:translateX(-100%)}}
