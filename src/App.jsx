@@ -643,6 +643,10 @@ const handleSaveDraft = async () => {
     0
   )
 
+  // TOTAL SELURUH SUARA: sah + tidak sah + tambahan + tidak terpakai
+  const totalVotes =
+    validVotes + invalidVotes + additionalVotes + unusedVotes
+
   const { data: existing, error: findError } = await supabase
     .from('tps_submissions')
     .select('id, status, submitted_by')
@@ -686,7 +690,8 @@ const handleSaveDraft = async () => {
         valid_votes: validVotes,
         invalid_votes: invalidVotes,
         additional_votes: additionalVotes,
-        unused_votes: unusedVotes
+        unused_votes: unusedVotes,
+        total_votes: totalVotes
       })
       .eq('id', existing.id)
 
@@ -719,7 +724,8 @@ console.log('DIAGNOSTIK SIMPAN:', {
         valid_votes: validVotes,
         invalid_votes: invalidVotes,
         additional_votes: additionalVotes,
-        unused_votes: unusedVotes
+        unused_votes: unusedVotes,
+        total_votes: totalVotes
       })
       .select('id')
       .single()
@@ -1554,6 +1560,7 @@ const totalCandidateVotes = candidates.reduce(
 const totalInputVotes =
   totalCandidateVotes +
   (Number(voteForm.invalid_votes) || 0) +
+  (Number(voteForm.additional_votes) || 0) +
   (Number(voteForm.unused_votes) || 0)
 
 const maxVotes = Math.max(
