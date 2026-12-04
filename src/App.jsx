@@ -101,7 +101,8 @@ const [witnessLoading, setWitnessLoading] = useState(false)
 const [witnessForm, setWitnessForm] = useState({
   username: '',
   password: '',
-  tps_id: ''
+  tps_id: '',
+  team_number: '1'
 })
 
 const [showWitnessForm, setShowWitnessForm] = useState(false)
@@ -147,15 +148,47 @@ const loadCandidates = async () => {
 
     if (candidateError) throw candidateError
 
-    // HANYA LAPORAN TPS YANG SUDAH DIKIRIM
-    const { data: submissions, error: submissionError } = await supabase
-      .from('tps_submissions')
-      .select('id, status, tps_id, c1_pleno_path, valid_votes, invalid_votes, additional_votes, unused_votes')
-      .eq('status', 'submitted')
+    // PISAHKAN SUMBER DATA: saksi hanya melihat timnya sendiri;
+    // admin dan publik hanya melihat laporan yang dipilih sebagai hasil resmi.
+    let submittedRows = []
 
-    if (submissionError) throw submissionError
+    if (role === 'witness' && user?.id) {
+      const { data: assignment, error: assignmentError } = await supabase
+        .from('witness_tps_assignments')
+        .select('team_number')
+        .eq('user_id', user.id)
+        .maybeSingle()
 
-    const submittedRows = submissions || []
+      if (assignmentError) throw assignmentError
+      const witnessTeam = Number(assignment?.team_number || 1)
+
+      const { data: teamSubmissions, error: submissionError } = await supabase
+        .from('tps_submissions')
+        .select('id, status, tps_id, team_number, c1_pleno_path, valid_votes, invalid_votes, additional_votes, unused_votes')
+        .eq('status', 'submitted')
+        .eq('team_number', witnessTeam)
+
+      if (submissionError) throw submissionError
+      submittedRows = teamSubmissions || []
+    } else {
+      const { data: officialRows, error: officialError } = await supabase
+        .from('official_tps_results')
+        .select('tps_id, submission_id, selected_team_number')
+
+      if (officialError) throw officialError
+      const officialIds = (officialRows || []).map(item => item.submission_id)
+
+      if (officialIds.length) {
+        const { data: officialSubmissions, error: submissionError } = await supabase
+          .from('tps_submissions')
+          .select('id, status, tps_id, team_number, c1_pleno_path, valid_votes, invalid_votes, additional_votes, unused_votes')
+          .in('id', officialIds)
+          .eq('status', 'submitted')
+
+        if (submissionError) throw submissionError
+        submittedRows = officialSubmissions || []
+      }
+    }
     const submissionIds = submittedRows.map(item => item.id)
 
     // DATA SELURUH TPS
@@ -457,7 +490,7 @@ const loadWitnesses = async () => {
 const loadAssignments = async () => {
   const { data, error } = await supabase
     .from('witness_tps_assignments')
-    .select('id, user_id, tps_id')
+    .select('id, user_id, tps_id, team_number')
 
   if (error) {
     console.error('Gagal mengambil penugasan saksi:', error)
@@ -477,6 +510,7 @@ const loadMyAssignment = async (userId) => {
       id,
       user_id,
       tps_id,
+      team_number,
       polling_stations (
         code,
         name,
@@ -507,6 +541,7 @@ const loadMyAssignment = async (userId) => {
       .from('tps_submissions')
       .select('id')
       .eq('tps_id', data.tps_id)
+      .eq('team_number', data.team_number)
       .eq('status', 'submitted')
       .maybeSingle()
 
@@ -529,6 +564,7 @@ const handleStartEditSubmitted = async () => {
     .from('tps_submissions')
     .select('id, status, submitted_by, valid_votes, invalid_votes, additional_votes, unused_votes')
     .eq('tps_id', myAssignment.tps_id)
+    .eq('team_number', myAssignment.team_number)
     .eq('status', 'submitted')
     .maybeSingle()
 
@@ -649,8 +685,9 @@ const handleSaveDraft = async () => {
 
   const { data: existing, error: findError } = await supabase
     .from('tps_submissions')
-    .select('id, status, submitted_by')
+    .select('id, status, submitted_by, team_number')
     .eq('tps_id', myAssignment.tps_id)
+    .eq('team_number', myAssignment.team_number)
     .maybeSingle()
 
   if (findError) {
@@ -717,6 +754,7 @@ console.log('DIAGNOSTIK SIMPAN:', {
       .from('tps_submissions')
       .insert({
         tps_id: myAssignment.tps_id,
+        team_number: Number(myAssignment.team_number || 1),
         submitted_by: user.id,
         // Baris baru harus dibuat sebagai draft karena kebijakan RLS
         // hanya mengizinkan INSERT dengan status 'draft'.
@@ -811,8 +849,9 @@ const handleUploadC1Pleno = async () => {
   // Pastikan hasil suara sudah disimpan
   const { data: submission, error: findError } = await supabase
     .from('tps_submissions')
-    .select('id, status, submitted_by')
+    .select('id, status, submitted_by, team_number')
     .eq('tps_id', myAssignment.tps_id)
+    .eq('team_number', myAssignment.team_number)
     .maybeSingle()
 
   if (findError || !submission) {
@@ -857,6 +896,7 @@ const handleWitnessSubmit = async (e) => {
   const username = witnessForm.username.trim().toLowerCase()
   const password = witnessForm.password
   const tps_id = witnessForm.tps_id
+  const team_number = Number(witnessForm.team_number || 1)
 
   if (!username || !password) {
     alert('Username dan password wajib diisi.')
@@ -865,6 +905,11 @@ const handleWitnessSubmit = async (e) => {
 
   if (!tps_id) {
     alert('Silakan pilih TPS penugasan saksi.')
+    return
+  }
+
+  if (![1, 2, 3].includes(team_number)) {
+    alert('Pilih Tim 1, Tim 2, atau Tim 3.')
     return
   }
 
@@ -887,7 +932,8 @@ const handleWitnessSubmit = async (e) => {
         body: {
           username,
           password,
-          tps_id
+          tps_id,
+          team_number
         }
       }
     )
@@ -924,7 +970,8 @@ const handleWitnessSubmit = async (e) => {
     setWitnessForm({
       username: '',
       password: '',
-      tps_id: ''
+      tps_id: '',
+      team_number: '1'
     })
 
     setShowWitnessForm(false)
@@ -3181,6 +3228,19 @@ if (showResetPassword) {
       />
     </div>
 
+    <div className="form-group">
+      <label>Tim Saksi</label>
+      <select
+        value={witnessForm.team_number}
+        onChange={(e) => setWitnessForm({ ...witnessForm, team_number: e.target.value })}
+        required
+      >
+        <option value="1">Tim 1</option>
+        <option value="2">Tim 2</option>
+        <option value="3">Tim 3</option>
+      </select>
+    </div>
+
   </div>
 
   {/* KOLOM KANAN: PILIH TPS */}
@@ -3245,7 +3305,7 @@ if (showResetPassword) {
 </div>
 
     <p>
-      Tentukan TPS yang menjadi tanggung jawab akun saksi ini.
+      Tentukan tim dan TPS yang menjadi tanggung jawab akun saksi ini.
     </p>
 
   </div>
