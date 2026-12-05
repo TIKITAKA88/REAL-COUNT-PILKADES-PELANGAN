@@ -1,4 +1,4 @@
-﻿import { useState } from 'react'
+import { useState } from 'react'
 import { supabase } from './supabase'
 import {
   Vote,
@@ -50,7 +50,7 @@ function Login({ onLogin, onBack }) {
 
       if (userError) throw userError
 
-      if (!userData.user || !['admin', 'witness'].includes(data.role)) {
+      if (!userData.user || !['admin', 'witness', 'admin_tim_1', 'admin_tim_2', 'admin_tim_3'].includes(data.role)) {
         await supabase.auth.signOut()
         throw new Error('Akun ini belum memiliki hak akses aplikasi.')
       }

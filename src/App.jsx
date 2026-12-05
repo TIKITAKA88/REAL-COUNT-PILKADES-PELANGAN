@@ -36,6 +36,12 @@ const candidateColors = [
   '#0891b2'
 ]
 
+const getAdminTeamNumber = (role) => ({
+  admin_tim_1: 1,
+  admin_tim_2: 2,
+  admin_tim_3: 3
+}[role] || null)
+
 function App() {
   const [activeMenu, setActiveMenu] = useState('Dashboard')
   const [sidebarOpen, setSidebarOpen] = useState(false)
@@ -82,6 +88,9 @@ const [resetPassword, setResetPassword] = useState('')
 const [resetLoading, setResetLoading] = useState(false)
 const [resetResult, setResetResult] = useState('')
 const [resetError, setResetError] = useState('')
+const [accountUsername, setAccountUsername] = useState('')
+const [accountPassword, setAccountPassword] = useState('')
+const [accountSaving, setAccountSaving] = useState(false)
 // STATE DATA TPS
 const [pollingStations, setPollingStations] = useState([])
 const [tpsLoading, setTpsLoading] = useState(false)
@@ -148,9 +157,10 @@ const loadCandidates = async () => {
 
     if (candidateError) throw candidateError
 
-    // PISAHKAN SUMBER DATA: saksi hanya melihat timnya sendiri;
-    // admin dan publik hanya melihat laporan yang dipilih sebagai hasil resmi.
+    // Sumber laporan dipisahkan berdasarkan jenis akun.
+    // Admin Tim hanya membaca laporan terkirim dari timnya sendiri.
     let submittedRows = []
+    const adminTeamNumber = getAdminTeamNumber(role)
 
     if (role === 'witness' && user?.id) {
       const { data: assignment, error: assignmentError } = await supabase
@@ -167,6 +177,15 @@ const loadCandidates = async () => {
         .select('id, status, tps_id, team_number, c1_pleno_path, valid_votes, invalid_votes, additional_votes, unused_votes')
         .eq('status', 'submitted')
         .eq('team_number', witnessTeam)
+
+      if (submissionError) throw submissionError
+      submittedRows = teamSubmissions || []
+    } else if (adminTeamNumber) {
+      const { data: teamSubmissions, error: submissionError } = await supabase
+        .from('tps_submissions')
+        .select('id, status, tps_id, team_number, c1_pleno_path, valid_votes, invalid_votes, additional_votes, unused_votes')
+        .eq('status', 'submitted')
+        .eq('team_number', adminTeamNumber)
 
       if (submissionError) throw submissionError
       submittedRows = teamSubmissions || []
@@ -191,11 +210,30 @@ const loadCandidates = async () => {
     }
     const submissionIds = submittedRows.map(item => item.id)
 
-    // DATA SELURUH TPS
-    const { data: tpsRows, count: totalTps, error: tpsCountError } = await supabase
+    // Data TPS Admin Tim dibatasi pada TPS yang ditugaskan kepada timnya.
+    let tpsQuery = supabase
       .from('polling_stations')
       .select('id, code, name, registered_voters', { count: 'exact' })
 
+    if (adminTeamNumber) {
+      const { data: teamAssignments, error: assignmentError } = await supabase
+        .from('witness_tps_assignments')
+        .select('tps_id')
+        .eq('team_number', adminTeamNumber)
+
+      if (assignmentError) throw assignmentError
+      const teamTpsIds = [...new Set((teamAssignments || []).map(item => item.tps_id).filter(Boolean))]
+      if (!teamTpsIds.length) {
+        setDashboardTpsRows([])
+        setDashboardStats({ submittedTps: 0, totalTps: 0, totalDpt: 0, validVotes: 0, invalidVotes: 0, additionalVotes: 0, unusedVotes: 0, totalOverallVotes: 0 })
+        setCandidates((candidateData || []).map((candidate, index) => ({ ...candidate, number: candidate.ballot_number, name: candidate.full_name, votes: 0, color: candidateColors[index % candidateColors.length] })))
+        setDashboardUpdatedAt(new Date())
+        return
+      }
+      tpsQuery = tpsQuery.in('id', teamTpsIds)
+    }
+
+    const { data: tpsRows, count: totalTps, error: tpsCountError } = await tpsQuery
     if (tpsCountError) throw tpsCountError
 
     const totalDpt = (tpsRows || []).reduce(
@@ -362,8 +400,9 @@ const loadCandidates = async () => {
 
 // MENJALANKAN RESET SELURUH DATA SAKSI
 const handleResetWitnessData = async () => {
-  if (role !== 'admin') {
-    setResetError('Akses hanya untuk Admin.')
+  const adminTeamNumber = getAdminTeamNumber(role)
+  if (role !== 'admin' && !adminTeamNumber) {
+    setResetError('Akses hanya untuk Admin atau Admin Tim.')
     return
   }
 
@@ -374,7 +413,7 @@ const handleResetWitnessData = async () => {
 
   const confirmed = window.confirm(
     'PERINGATAN!\n\n' +
-    'Seluruh hasil input saksi, suara calon, laporan TPS, dan foto C1 Pleno akan dihapus permanen.\n\n' +
+    (adminTeamNumber ? `Hasil input saksi Tim ${adminTeamNumber}, suara calon, laporan TPS, dan foto C1 Pleno tim tersebut akan dihapus permanen.\n\n` : 'Seluruh hasil input saksi, suara calon, laporan TPS, dan foto C1 Pleno semua tim akan dihapus permanen.\n\n') +
     'Data calon, TPS, akun saksi, password, dan penugasan TPS tetap dipertahankan.\n\n' +
     'Apakah Anda yakin ingin melanjutkan?'
   )
@@ -389,7 +428,7 @@ const handleResetWitnessData = async () => {
     const { data, error } = await supabase.functions.invoke(
       'reset-witness-data',
       {
-        body: { password: resetPassword }
+        body: { password: resetPassword, team_number: adminTeamNumber || null }
       }
     )
 if (error) {
@@ -440,28 +479,21 @@ if (error) {
 
 const handleDownloadC1Pleno = async (tps) => {
   try {
-    const { data: submission, error: findError } = await supabase
-      .from('tps_submissions')
-      .select('c1_pleno_path')
+    let query = supabase.from('tps_submissions')
+      .select('c1_pleno_path, team_number')
       .eq('tps_id', tps.id)
       .not('c1_pleno_path', 'is', null)
-      .maybeSingle()
-
+    const teamNumber = getAdminTeamNumber(role)
+    if (teamNumber) query = query.eq('team_number', teamNumber)
+    const { data: submission, error: findError } = await query.maybeSingle()
     if (findError) throw findError
-
     if (!submission?.c1_pleno_path) {
-      alert(`Foto C1 Pleno TPS ${tps.code} belum diunggah.`)
+      alert(`Foto C1 Pleno TPS ${tps.code} belum diunggah untuk tim ini.`)
       return
     }
-
     const { data, error: downloadError } = await supabase.storage
-      .from('c1-pleno')
-      .createSignedUrl(submission.c1_pleno_path, 60, {
-        download: true
-      })
-
+      .from('c1-pleno').createSignedUrl(submission.c1_pleno_path, 60, { download: true })
     if (downloadError) throw downloadError
-
     window.open(data.signedUrl, '_blank')
   } catch (error) {
     console.error('Gagal mengunduh foto C1 Pleno:', error)
@@ -500,8 +532,30 @@ const loadAssignments = async () => {
 
   setAssignments(data || [])
 }
+// MEMBERSIHKAN STATE FORM SAKSI SAAT AKUN BERGANTI
+const resetWitnessInputForm = () => {
+  setMyAssignment(null)
+  setVoteForm({
+    valid_votes: '',
+    invalid_votes: '',
+    additional_votes: '',
+    unused_votes: ''
+  })
+  setCandidateVoteForm({})
+  setHasSubmittedReport(false)
+  setIsEditingSubmitted(false)
+  setEditingSubmissionId(null)
+  setEditOriginalData(null)
+  setC1PlenoFile(null)
+  setC1PlenoPreview(null)
+}
+
 // MENGAMBIL TPS YANG DITUGASKAN KEPADA SAKSI
 const loadMyAssignment = async (userId) => {
+  // Bersihkan nilai akun sebelumnya sebelum memuat penugasan baru
+  resetWitnessInputForm()
+  if (!userId) return
+
   console.log('USER ID LOGIN:', userId)
 
   const { data, error } = await supabase
@@ -530,11 +584,14 @@ const loadMyAssignment = async (userId) => {
     return
   }
 
+  // Tolak hasil penugasan yang bukan milik akun yang sedang dimuat
+  if (data && data.user_id !== userId) {
+    console.error('Penugasan tidak cocok dengan akun login.')
+    setMyAssignment(null)
+    return
+  }
+
   setMyAssignment(data || null)
-  setHasSubmittedReport(false)
-  setIsEditingSubmitted(false)
-  setEditingSubmissionId(null)
-  setEditOriginalData(null)
 
   if (data?.tps_id) {
     const { data: submittedData, error: submittedError } = await supabase
@@ -811,6 +868,18 @@ console.log('DIAGNOSTIK SIMPAN:', {
   }
 
   await loadCandidates()
+
+  // Setelah penyimpanan berhasil, tampilkan angka 0 pada seluruh kolom input.
+  // Data yang sudah dikirim tetap tersimpan di database dan tidak dihapus.
+  setVoteForm({
+    valid_votes: '0',
+    invalid_votes: '0',
+    additional_votes: '0',
+    unused_votes: '0'
+  })
+  setCandidateVoteForm(
+    Object.fromEntries(candidates.map(candidate => [candidate.id, '0']))
+  )
 
   if (isEditingSubmitted) {
     setIsEditingSubmitted(false)
@@ -1503,6 +1572,7 @@ const handleDeleteCandidate = async (candidate) => {
   const [showLogin, setShowLogin] = useState(false)
   const [authLoading, setAuthLoading] = useState(true)
   const [showResetPassword, setShowResetPassword] = useState(false)
+  const [teamAdminSetupLoading, setTeamAdminSetupLoading] = useState(false)
   
   useEffect(() => {
     let isActive = true
@@ -1560,6 +1630,17 @@ const handleDeleteCandidate = async (candidate) => {
   }, [])
 
   useEffect(() => {
+    let active = true
+    const loadSharedHeaderSettings = async () => {
+      const { data, error } = await supabase.from('app_settings').select('header_settings').eq('id', 1).maybeSingle()
+      if (error) { console.warn('Pengaturan header online belum dapat dimuat:', error.message); return }
+      if (active && data?.header_settings) setHeaderSettings(prev => ({ ...prev, ...data.header_settings }))
+    }
+    loadSharedHeaderSettings()
+    return () => { active = false }
+  }, [])
+
+  useEffect(() => {
     const clockInterval = setInterval(() => setDashboardClock(new Date()), 1000)
     return () => clearInterval(clockInterval)
   }, [])
@@ -1582,6 +1663,10 @@ const handleDeleteCandidate = async (candidate) => {
 
   if (role === 'witness') {
     loadMyAssignment(user.id)
+    loadCandidates()
+  }
+
+  if (getAdminTeamNumber(role)) {
     loadCandidates()
   }
 
@@ -1618,8 +1703,10 @@ const maxVotes = Math.max(
 const dashboardPercent = dashboardStats.totalTps > 0
   ? Math.min(100, (dashboardStats.submittedTps / dashboardStats.totalTps) * 100)
   : 0
+// Tampilan calon selalu mengikuti nomor urut resmi (1, 2, 3).
+// Perolehan suara dan persentase tetap dihitung dari data terbaru.
 const sortedCandidates = [...candidates].sort(
-  (a, b) => (Number(b.votes) || 0) - (Number(a.votes) || 0)
+  (a, b) => (Number(a.number) || 0) - (Number(b.number) || 0)
 )
 
 const toggleDashboardFullscreen = async () => {
@@ -1703,6 +1790,7 @@ const downloadTpsPdf = () => {
       if (!active) return
 
       if (!session?.user) {
+        resetWitnessInputForm()
         setUser(null)
         setRole(null)
         setAuthLoading(false)
@@ -1710,10 +1798,11 @@ const downloadTpsPdf = () => {
       }
 
       setUser(session.user)
+      setAccountUsername(session.user.user_metadata?.username || '')
 
       const { data, error } = await supabase
         .from('user_roles')
-        .select('role')
+        .select('role, username')
         .eq('user_id', session.user.id)
         .maybeSingle()
 
@@ -1724,6 +1813,7 @@ const downloadTpsPdf = () => {
       }
 
       setRole(data?.role ?? null)
+      if (data?.username) setAccountUsername(data.username)
       setAuthLoading(false)
     }
 
@@ -1747,6 +1837,67 @@ const downloadTpsPdf = () => {
     }
   }, [])
 
+  const handleSaveTeamAdminAccount = async () => {
+    const teamNumber = getAdminTeamNumber(role)
+    if (!teamNumber || !user) return
+    const username = accountUsername.trim().toLowerCase()
+    if (!/^[a-z0-9._-]{3,30}$/.test(username)) {
+      alert('Username 3–30 karakter: huruf kecil, angka, titik, garis bawah, atau tanda hubung.')
+      return
+    }
+    if (accountPassword && accountPassword.length < 6) {
+      alert('Password baru minimal 6 karakter.')
+      return
+    }
+    setAccountSaving(true)
+    try {
+      const { data, error } = await supabase.functions.invoke('manage-team-admin-account', { body: { username } })
+      if (error) {
+        let message = error.message
+        try { const detail = await error.context?.json(); message = detail?.error || detail?.message || message } catch {}
+        throw new Error(message)
+      }
+      if (data?.error) throw new Error(data.error)
+      if (accountPassword) {
+        const { error: passwordError } = await supabase.auth.updateUser({ password: accountPassword })
+        if (passwordError) throw passwordError
+      }
+      setAccountPassword('')
+      alert('Username dan password Admin Tim berhasil diperbarui.')
+      await supabase.auth.refreshSession()
+    } catch (error) {
+      console.error('Gagal memperbarui akun Admin Tim:', error)
+      alert('Gagal memperbarui akun: ' + error.message)
+    } finally { setAccountSaving(false) }
+  }
+
+  const handleCreateTeamAdmins = async () => {
+    if (role !== 'admin') {
+      alert('Hanya Super Admin yang dapat membuat akun Admin Tim.')
+      return
+    }
+
+    const confirmed = window.confirm(
+      'Buat/perbarui akun Admin Tim 1, Admin Tim 2, dan Admin Tim 3?\n\n' +
+      'Username: admin1, admin2, admin3\n\n' +
+      'Jika akun Admin Tim ini sudah ada, password awalnya akan disetel ulang sesuai secret server.'
+    )
+    if (!confirmed) return
+
+    setTeamAdminSetupLoading(true)
+    try {
+      const { data, error } = await supabase.functions.invoke('create-team-admins')
+      if (error) throw error
+      if (data?.error) throw new Error(data.error)
+      alert(data?.message || 'Akun Admin Tim berhasil disiapkan.')
+    } catch (error) {
+      console.error('Gagal membuat akun Admin Tim:', error)
+      alert('Gagal membuat akun Admin Tim: ' + (error.message || 'Kesalahan tidak diketahui.'))
+    } finally {
+      setTeamAdminSetupLoading(false)
+    }
+  }
+
   const handleLogin = (authUser, userRole) => {
     setUser(authUser)
     setRole(userRole)
@@ -1766,6 +1917,7 @@ const downloadTpsPdf = () => {
       return
     }
 
+    resetWitnessInputForm()
     setUser(null)
     setRole(null)
     setActiveMenu('Dashboard')
@@ -1776,6 +1928,7 @@ if (showResetPassword) {
       onComplete={async () => {
         await supabase.auth.signOut()
         setShowResetPassword(false)
+        resetWitnessInputForm()
         setUser(null)
         setRole(null)
         setShowLogin(true)
@@ -1810,17 +1963,28 @@ if (showResetPassword) {
       { name: 'Data Saksi', icon: Users },
       { name: 'Pengaturan', icon: Settings }
     ]
-  : [
-      { name: 'Dashboard', icon: LayoutDashboard },
-      { name: 'Input Hasil Suara', icon: Vote }
-    ]
+  : getAdminTeamNumber(role)
+    ? [{ name: 'Dashboard', icon: LayoutDashboard }, { name: 'Pengaturan', icon: Settings }]
+    : [
+        { name: 'Dashboard', icon: LayoutDashboard },
+        { name: 'Input Hasil Suara', icon: Vote }
+      ]
 
-  const handleSaveHeaderSettings = () => {
+  const handleSaveHeaderSettings = async () => {
+    const { error } = await supabase.from('app_settings').upsert({
+      id: 1,
+      header_settings: headerSettings,
+      updated_at: new Date().toISOString()
+    }, { onConflict: 'id' })
+    if (error) {
+      alert('Gagal menyimpan pengaturan header: ' + error.message)
+      return
+    }
     localStorage.setItem('pilkades_header_creator', headerSettings.creator)
     localStorage.setItem('pilkades_header_title', headerSettings.title)
     localStorage.setItem('pilkades_header_period', headerSettings.period)
     localStorage.setItem('pilkades_header_eyebrow', headerSettings.eyebrow)
-    alert('Pengaturan header berhasil disimpan pada perangkat/browser ini.')
+    alert('Pengaturan header berhasil disimpan dan dibagikan ke dashboard online.')
   }
 
   const handleLogo = async (event) => {
@@ -2264,6 +2428,11 @@ if (showResetPassword) {
               <div className="premium-hero-content">
                 <div className="premium-eyebrow">{headerSettings.eyebrow}</div>
                 <h1 className="premium-title-3d">{headerSettings.title}</h1>
+                {getAdminTeamNumber(role) && (
+                  <div style={{ display: 'inline-flex', marginTop: 8, padding: '7px 12px', borderRadius: 999, background: 'rgba(255,255,255,.18)', border: '1px solid rgba(255,255,255,.28)', fontSize: 12, fontWeight: 800, letterSpacing: 1 }}>
+                    AKSES ADMIN TIM {getAdminTeamNumber(role)} · HANYA LIHAT
+                  </div>
+                )}
                 <div className="premium-period-marquee" aria-label={headerSettings.period}>
                 <span>✦ {headerSettings.period} ✦</span>
               </div>
@@ -2335,7 +2504,7 @@ if (showResetPassword) {
                   <div>
                     <div className="premium-kicker">HASIL SEMENTARA</div>
                     <h3 className="premium-panel-title">Peringkat Perolehan Suara</h3>
-                    <p className="premium-panel-subtitle">Urutan calon berdasarkan suara terbanyak</p>
+                    <p className="premium-panel-subtitle">Urutan tetap berdasarkan nomor urut calon</p>
                   </div>
                   <div className="premium-total-pill">{candidates.length} calon</div>
                 </div>
@@ -2356,7 +2525,6 @@ if (showResetPassword) {
                           </div>
                           <div>
                             <div className="premium-candidate-name">
-                              {index === 0 && totalVotes > 0 ? '🥇 ' : index === 1 && totalVotes > 0 ? '🥈 ' : index === 2 && totalVotes > 0 ? '🥉 ' : ''}
                               {candidate.name}
                             </div>
                             <div className="premium-candidate-meta">Nomor urut {candidate.number}</div>
@@ -2542,6 +2710,25 @@ if (showResetPassword) {
                 <p>Kelola identitas visual aplikasi Pilkades.</p>
               </div>
             </div>
+            {role === 'admin' && (
+              <div className="panel" style={{ marginBottom: 22, padding: 24, border: '1px solid #dbe7f3', borderRadius: 18, background: '#fff' }}>
+                <h3 style={{ marginTop: 0 }}>Pengelolaan Akun Admin Tim</h3>
+                <p style={{ color: '#64748b', fontSize: 13 }}>Buat atau perbarui tiga akun khusus yang hanya dapat membaca dashboard tim masing-masing.</p>
+                <button type="button" className="primary-button" onClick={handleCreateTeamAdmins} disabled={teamAdminSetupLoading}>
+                  {teamAdminSetupLoading ? 'Menyiapkan akun...' : 'Buat / Perbarui Admin Tim 1, 2, dan 3'}
+                </button>
+                <p style={{ fontSize: 12, color: '#64748b', marginBottom: 0 }}>Username: admin1, admin2, admin3 · Password awal diatur melalui secret server</p>
+              </div>
+            )}
+            {getAdminTeamNumber(role) && (
+              <div className="panel" style={{ marginBottom: 22, padding: 24, border: '1px solid #dbe7f3', borderRadius: 18, background: '#fff' }}>
+                <h3>Akun Admin Tim {getAdminTeamNumber(role)}</h3>
+                <p style={{ color: '#64748b', fontSize: 13 }}>Ubah username dan password akun yang sedang digunakan. Perubahan hanya berlaku untuk akun Anda sendiri.</p>
+                <div className="form-group"><label>Username</label><input value={accountUsername} onChange={e => setAccountUsername(e.target.value)} autoComplete="username" /></div>
+                <div className="form-group"><label>Password baru (kosongkan jika tidak diubah)</label><input type="password" value={accountPassword} onChange={e => setAccountPassword(e.target.value)} placeholder="Minimal 6 karakter" autoComplete="new-password" /></div>
+                <button type="button" className="primary-button" onClick={handleSaveTeamAdminAccount} disabled={accountSaving}>{accountSaving ? 'Menyimpan...' : 'Simpan Username / Password'}</button>
+              </div>
+            )}
             <div className="panel settings-panel">
               <h3>Logo Desa Pelangan</h3>
               <div className="settings-logo">
@@ -2596,7 +2783,22 @@ if (showResetPassword) {
               </div>
               <p style={{ color: '#b45309', fontSize: 12, marginBottom: 0 }}>Catatan: perubahan teks saat ini tersimpan di browser/perangkat yang digunakan. Foto calon tetap dikelola melalui menu Data Calon.</p>
             </div>
-            <div
+            {getAdminTeamNumber(role) && (
+              <div className="panel" style={{ marginTop: 22, padding: 24, border: '1px solid #dbe7f3', borderRadius: 18, background: '#fff' }}>
+                <h3>Download Foto C1 Pleno · Tim {getAdminTeamNumber(role)}</h3>
+                <p style={{ color: '#64748b', fontSize: 13 }}>Unduh foto C1 Pleno yang sudah diunggah saksi pada laporan TPS tim ini.</p>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(220px,1fr))', gap: 10 }}>
+                  {dashboardTpsRows.map(tps => (
+                    <div key={tps.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: 12, border: '1px solid #e2e8f0', borderRadius: 10 }}>
+                      <div><strong>TPS {tps.code}</strong><div style={{ fontSize: 12, color: '#64748b' }}>{tps.name}</div></div>
+                      <button type="button" className="view-button" onClick={() => handleDownloadC1Pleno(tps)}><Download size={15}/> Download</button>
+                    </div>
+                  ))}
+                </div>
+                {!dashboardTpsRows.length && <p>Belum ada TPS yang ditugaskan untuk tim ini.</p>}
+              </div>
+            )}
+            {(role === 'admin' || getAdminTeamNumber(role)) && <div
   className="panel"
   style={{
     marginTop: '24px',
@@ -2627,14 +2829,14 @@ if (showResetPassword) {
     </div>
     <div>
       <h3 style={{ margin: 0, color: '#991b1b' }}>
-        Reset Seluruh Data Saksi
+        {getAdminTeamNumber(role) ? `Reset Data Saksi Tim ${getAdminTeamNumber(role)}` : 'Reset Seluruh Data Saksi'}
       </h3>
       <p style={{
         margin: '5px 0 0',
         color: '#64748b',
         fontSize: '13px'
       }}>
-        Hapus seluruh hasil input saksi untuk memulai perhitungan dari awal.
+        {getAdminTeamNumber(role) ? `Hapus hanya laporan dan foto C1 milik Tim ${getAdminTeamNumber(role)}.` : 'Hapus seluruh hasil input saksi untuk memulai perhitungan dari awal.'}
       </p>
     </div>
   </div>
@@ -2655,9 +2857,9 @@ if (showResetPassword) {
       color: '#7c2d12',
       lineHeight: 1.8
     }}>
-      <li>Seluruh hasil suara calon dari saksi.</li>
-      <li>Seluruh laporan/draf hasil TPS.</li>
-      <li>Seluruh foto C1 Pleno yang diunggah.</li>
+      <li>{getAdminTeamNumber(role) ? `Hasil suara calon Tim ${getAdminTeamNumber(role)}.` : 'Seluruh hasil suara calon dari saksi.'}</li>
+      <li>{getAdminTeamNumber(role) ? `Laporan/draf Tim ${getAdminTeamNumber(role)}.` : 'Seluruh laporan/draf hasil TPS.'}</li>
+      <li>{getAdminTeamNumber(role) ? `Foto C1 Pleno Tim ${getAdminTeamNumber(role)}.` : 'Seluruh foto C1 Pleno yang diunggah.'}</li>
     </ul>
 
     <strong style={{ color: '#047857' }}>
@@ -2672,6 +2874,7 @@ if (showResetPassword) {
       <li>Data calon dan data TPS.</li>
       <li>Akun saksi, username, dan password.</li>
       <li>Penugasan TPS setiap saksi.</li>
+      {getAdminTeamNumber(role) && <li>Data laporan dan suara Tim 1, 2, dan 3 lainnya.</li>}
     </ul>
   </div>
 
@@ -2752,7 +2955,7 @@ if (showResetPassword) {
       ? 'Sedang Mereset Data...'
       : '⚠️ Reset Seluruh Data Saksi'}
   </button>
-</div>
+</div>}
           </section>
         )}
 

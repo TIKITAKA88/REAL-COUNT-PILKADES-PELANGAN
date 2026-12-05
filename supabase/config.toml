@@ -438,3 +438,17 @@ entrypoint = "./functions/create-witness-user/index.ts"
 # Specifies static files to be bundled with the function. Supports glob patterns.
 # For example, if you want to serve static HTML pages in your function:
 # static_files = [ "./functions/create-witness-user/*.html" ]
+
+# Login dipanggil sebelum pengguna memiliki sesi Auth.
+# Verifikasi username/password dilakukan di dalam fungsi ini.
+[functions.login-with-username]
+enabled = true
+verify_jwt = false
+entrypoint = "./functions/login-with-username/index.ts"
+
+# Endpoint pembuatan akun Admin Tim wajib memakai JWT; hanya Super Admin
+# yang lolos pemeriksaan role di dalam Edge Function.
+[functions.create-team-admins]
+enabled = true
+verify_jwt = true
+entrypoint = "./functions/create-team-admins/index.ts"
