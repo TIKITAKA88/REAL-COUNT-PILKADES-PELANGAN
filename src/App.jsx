@@ -683,213 +683,241 @@ const handleCancelEditSubmitted = () => {
   setEditOriginalData(null)
 }
 
-// MENYIMPAN HASIL SUARA SAKSI
+// MENYIMPAN DAN MENGIRIM HASIL SUARA SAKSI
 const handleSaveDraft = async () => {
-  if (!myAssignment || !user) {
-    alert('TPS atau akun saksi belum tersedia.')
-    return
-  }
+  try {
+    if (!myAssignment?.tps_id || !user?.id) {
+      alert('TPS atau akun saksi belum tersedia. Silakan keluar lalu login kembali.')
+      return
+    }
 
-  if (
-    voteForm.invalid_votes === '' ||
-    voteForm.additional_votes === '' ||
-    voteForm.unused_votes === ''
-  ) {
-    alert('Jumlah suara tidak sah, suara tambahan, dan suara tidak terpakai wajib diisi.')
-    return
-  }
+    // Gunakan identitas dari sesi Supabase, bukan hanya state React.
+    // RLS membandingkan submitted_by dengan auth.uid().
+    const { data: sessionData, error: sessionError } = await supabase.auth.getSession()
+    if (sessionError) throw sessionError
 
-  const invalidVotes = Number(voteForm.invalid_votes)
-  const additionalVotes = Number(voteForm.additional_votes)
-  const unusedVotes = Number(voteForm.unused_votes)
+    const sessionUserId = sessionData?.session?.user?.id
+    if (!sessionUserId) {
+      alert('Sesi login Supabase tidak ditemukan. Silakan login kembali.')
+      return
+    }
+    if (sessionUserId !== user.id) {
+      console.error('ID akun React dan sesi Supabase berbeda:', {
+        reactUserId: user.id,
+        sessionUserId
+      })
+      alert('Sesi akun tidak cocok. Silakan keluar dan login kembali sebelum menyimpan.')
+      return
+    }
 
-  if (
-    candidates.some(candidate =>
+    const tpsId = myAssignment.tps_id
+    const teamNumber = Number(myAssignment.team_number)
+    if (![1, 2, 3].includes(teamNumber)) {
+      alert('Nomor tim pada penugasan TPS tidak valid. Hubungi Admin.')
+      return
+    }
+
+    // Pastikan penugasan yang dipakai masih milik akun aktif.
+    const { data: assignmentCheck, error: assignmentError } = await supabase
+      .from('witness_tps_assignments')
+      .select('user_id, tps_id, team_number')
+      .eq('user_id', sessionUserId)
+      .eq('tps_id', tpsId)
+      .maybeSingle()
+
+    if (assignmentError) throw assignmentError
+    if (
+      !assignmentCheck ||
+      assignmentCheck.user_id !== sessionUserId ||
+      Number(assignmentCheck.team_number) !== teamNumber
+    ) {
+      alert('Penugasan TPS tidak cocok dengan akun atau tim yang login. Muat ulang halaman atau hubungi Admin.')
+      return
+    }
+
+    if (
+      voteForm.invalid_votes === '' ||
+      voteForm.additional_votes === '' ||
+      voteForm.unused_votes === ''
+    ) {
+      alert('Jumlah suara tidak sah, suara tambahan, dan suara tidak terpakai wajib diisi.')
+      return
+    }
+
+    const invalidVotes = Number(voteForm.invalid_votes)
+    const additionalVotes = Number(voteForm.additional_votes)
+    const unusedVotes = Number(voteForm.unused_votes)
+
+    if (!candidates.length) {
+      alert('Data calon belum termuat. Muat ulang halaman sebelum menyimpan.')
+      return
+    }
+
+    if (candidates.some(candidate =>
       candidateVoteForm[candidate.id] === undefined ||
       candidateVoteForm[candidate.id] === ''
-    )
-  ) {
-    alert('Jumlah suara setiap calon wajib diisi.')
-    return
-  }
-
-  const candidateRows = candidates.map((candidate) => ({
-    candidate_id: candidate.id,
-    votes: Number(candidateVoteForm[candidate.id])
-  }))
-
-  const isValidNumber = (value) =>
-    Number.isInteger(value) && value >= 0
-
-  if (
-    !isValidNumber(invalidVotes) ||
-    !isValidNumber(additionalVotes) ||
-    !isValidNumber(unusedVotes) ||
-    candidateRows.some(item => !isValidNumber(item.votes))
-  ) {
-    alert('Jumlah suara harus bilangan bulat minimal 0.')
-    return
-  }
-
-  const validVotes = candidateRows.reduce(
-    (total, item) => total + item.votes,
-    0
-  )
-
-  // TOTAL SELURUH SUARA: sah + tidak sah + tambahan + tidak terpakai
-  const totalVotes =
-    validVotes + invalidVotes + additionalVotes + unusedVotes
-
-  const { data: existing, error: findError } = await supabase
-    .from('tps_submissions')
-    .select('id, status, submitted_by, team_number')
-    .eq('tps_id', myAssignment.tps_id)
-    .eq('team_number', myAssignment.team_number)
-    .maybeSingle()
-
-  if (findError) {
-    alert('Gagal memeriksa data sebelumnya: ' + findError.message)
-    return
-  }
-
-  if (
-    existing &&
-    existing.status === 'submitted' &&
-    (!isEditingSubmitted || editingSubmissionId !== existing.id)
-  ) {
-    alert('Hasil TPS ini sudah dikirim. Tekan tombol EDIT terlebih dahulu untuk memperbaikinya.')
-    return
-  }
-
-  if (isEditingSubmitted && (!existing || existing.id !== editingSubmissionId)) {
-    alert('Laporan yang akan diedit tidak cocok dengan data TPS. Muat ulang halaman lalu coba kembali.')
-    return
-  }
-
-  if (existing && existing.submitted_by !== user.id) {
-    alert('Data TPS ini bukan milik akun saksi yang sedang login.')
-    return
-  }
-
-  let submissionId
-
-  if (existing) {
-    submissionId = existing.id
-
-    const { error } = await supabase
-      .from('tps_submissions')
-      .update({
-        status: 'submitted',
-        submitted_at: new Date().toISOString(),
-        valid_votes: validVotes,
-        invalid_votes: invalidVotes,
-        additional_votes: additionalVotes,
-        unused_votes: unusedVotes,
-        total_votes: totalVotes
-      })
-      .eq('id', existing.id)
-
-    if (error) {
-      alert('Gagal mengirim hasil suara: ' + error.message)
-      return
-    }
-  } else {
-    const { data: authData, error: authError } =
-  await supabase.auth.getSession()
-
-console.log('DIAGNOSTIK SIMPAN:', {
-  userId: user?.id,
-  sessionUserId: authData?.session?.user?.id,
-  hasSession: !!authData?.session,
-  authError: authError?.message,
-  tpsId: myAssignment?.tps_id,
-  submittedBy: user?.id,
-  status: 'draft'
-})
-
-    const { data, error } = await supabase
-      .from('tps_submissions')
-      .insert({
-        tps_id: myAssignment.tps_id,
-        team_number: Number(myAssignment.team_number || 1),
-        submitted_by: user.id,
-        // Baris baru harus dibuat sebagai draft karena kebijakan RLS
-        // hanya mengizinkan INSERT dengan status 'draft'.
-        status: 'draft',
-        valid_votes: validVotes,
-        invalid_votes: invalidVotes,
-        additional_votes: additionalVotes,
-        unused_votes: unusedVotes,
-        total_votes: totalVotes
-      })
-      .select('id')
-      .single()
-
-    if (error) {
-      alert('Gagal menyimpan hasil suara: ' + error.message)
+    )) {
+      alert('Jumlah suara setiap calon wajib diisi.')
       return
     }
 
-    submissionId = data.id
-  }
+    const candidateRows = candidates.map(candidate => ({
+      candidate_id: candidate.id,
+      votes: Number(candidateVoteForm[candidate.id])
+    }))
 
-  const votesToSave = candidateRows.map((item) => ({
-    submission_id: submissionId,
-    candidate_id: item.candidate_id,
-    votes: item.votes
-  }))
+    const isValidNumber = value => Number.isSafeInteger(value) && value >= 0
+    if (
+      !isValidNumber(invalidVotes) ||
+      !isValidNumber(additionalVotes) ||
+      !isValidNumber(unusedVotes) ||
+      candidateRows.some(item => !isValidNumber(item.votes))
+    ) {
+      alert('Semua jumlah suara harus berupa bilangan bulat minimal 0.')
+      return
+    }
 
-  const { error: voteError } = await supabase
-    .from('candidate_votes')
-    .upsert(votesToSave, {
-      onConflict: 'submission_id,candidate_id'
+    const validVotes = candidateRows.reduce((sum, item) => sum + item.votes, 0)
+    const totalVotes = validVotes + invalidVotes + additionalVotes + unusedVotes
+
+    // Cari laporan untuk kombinasi TPS dan tim ini.
+    const { data: existing, error: findError } = await supabase
+      .from('tps_submissions')
+      .select('id, status, submitted_by, team_number')
+      .eq('tps_id', tpsId)
+      .eq('team_number', teamNumber)
+      .maybeSingle()
+
+    if (findError) throw findError
+
+    if (existing && existing.submitted_by !== sessionUserId) {
+      alert('TPS ini sudah memiliki laporan milik akun lain. Perubahan ditolak demi keamanan data.')
+      return
+    }
+
+    if (existing?.status === 'submitted' &&
+      (!isEditingSubmitted || editingSubmissionId !== existing.id)) {
+      alert('Hasil TPS ini sudah dikirim. Tekan tombol EDIT terlebih dahulu untuk memperbaikinya.')
+      return
+    }
+
+    if (isEditingSubmitted && (!existing || existing.id !== editingSubmissionId)) {
+      alert('Laporan yang akan diedit tidak cocok. Muat ulang halaman lalu coba kembali.')
+      return
+    }
+
+    const submissionValues = {
+      valid_votes: validVotes,
+      invalid_votes: invalidVotes,
+      additional_votes: additionalVotes,
+      unused_votes: unusedVotes,
+      total_votes: totalVotes
+    }
+
+    let submissionId = existing?.id
+    const wasDraft = !existing || existing.status === 'draft'
+
+    if (existing) {
+      // Jangan ubah status draft menjadi submitted sebelum rincian calon tersimpan.
+      const { error: updateError } = await supabase
+        .from('tps_submissions')
+        .update(submissionValues)
+        .eq('id', existing.id)
+      if (updateError) throw updateError
+    } else {
+      // Buat UUID di browser agar INSERT tidak perlu RETURNING/.select().
+      // RETURNING mengharuskan baris lolos policy SELECT pada saat INSERT,
+      // sedangkan policy SELECT sebelumnya memakai owns_submission(id).
+      // Dengan ID yang dibuat di sisi klien, kita tetap tahu ID laporan tanpa
+      // meminta Supabase membaca kembali baris yang baru dimasukkan.
+      const newSubmissionId = globalThis.crypto?.randomUUID?.()
+      if (!newSubmissionId) {
+        throw new Error('Browser tidak mendukung pembuatan ID aman. Buka aplikasi melalui Chrome versi terbaru dan HTTPS.')
+      }
+
+      const { error: insertError } = await supabase
+        .from('tps_submissions')
+        .insert({
+          id: newSubmissionId,
+          tps_id: tpsId,
+          team_number: teamNumber,
+          submitted_by: sessionUserId,
+          status: 'draft',
+          ...submissionValues
+        })
+
+      if (insertError) {
+        console.error('Gagal INSERT tps_submissions:', {
+          message: insertError.message,
+          code: insertError.code,
+          details: insertError.details,
+          hint: insertError.hint,
+          sessionUserId,
+          tpsId,
+          teamNumber,
+          attemptedSubmissionId: newSubmissionId
+        })
+        throw insertError
+      }
+      submissionId = newSubmissionId
+    }
+
+    // Simpan rincian suara calon setelah submission tersedia.
+    const votesToSave = candidateRows.map(item => ({
+      submission_id: submissionId,
+      candidate_id: item.candidate_id,
+      votes: item.votes
+    }))
+
+    const { error: voteError } = await supabase
+      .from('candidate_votes')
+      .upsert(votesToSave, { onConflict: 'submission_id,candidate_id' })
+
+    if (voteError) {
+      console.error('Gagal menyimpan candidate_votes:', voteError)
+      throw new Error('Laporan utama tersimpan, tetapi rincian suara calon gagal disimpan: ' + voteError.message)
+    }
+
+    // Kirim draft hanya setelah seluruh rincian suara calon berhasil disimpan.
+    if (wasDraft) {
+      const { error: submitError } = await supabase
+        .from('tps_submissions')
+        .update({
+          status: 'submitted',
+          submitted_at: new Date().toISOString()
+        })
+        .eq('id', submissionId)
+
+      if (submitError) {
+        console.error('Gagal mengirim draft:', submitError)
+        throw new Error('Data tersimpan sebagai draft, tetapi gagal mengubah status menjadi terkirim: ' + submitError.message)
+      }
+    }
+
+    await loadCandidates()
+
+    setVoteForm({
+      valid_votes: '0',
+      invalid_votes: '0',
+      additional_votes: '0',
+      unused_votes: '0'
     })
+    setCandidateVoteForm(
+      Object.fromEntries(candidates.map(candidate => [candidate.id, '0']))
+    )
+    setHasSubmittedReport(true)
 
-  if (voteError) {
-    alert('Gagal menyimpan suara calon: ' + voteError.message)
-    return
-  }
-
-  // Setelah rincian suara calon berhasil disimpan, kirim laporan.
-  // Kebijakan RLS mengizinkan pemilik mengubah draft menjadi submitted.
-  if (!existing || existing.status === 'draft') {
-    const { error: submitError } = await supabase
-      .from('tps_submissions')
-      .update({
-        status: 'submitted',
-        submitted_at: new Date().toISOString()
-      })
-      .eq('id', submissionId)
-
-    if (submitError) {
-      alert('Data suara tersimpan sebagai draft, tetapi gagal dikirim: ' + submitError.message)
-      return
+    if (isEditingSubmitted) {
+      setIsEditingSubmitted(false)
+      setEditingSubmissionId(null)
+      setEditOriginalData(null)
+      alert('BERHASIL! Perubahan hasil suara tersimpan dan Dashboard diperbarui.')
+    } else {
+      alert('BERHASIL! Hasil suara telah dikirim dan masuk ke Dashboard.')
     }
-  }
-
-  await loadCandidates()
-
-  // Setelah penyimpanan berhasil, tampilkan angka 0 pada seluruh kolom input.
-  // Data yang sudah dikirim tetap tersimpan di database dan tidak dihapus.
-  setVoteForm({
-    valid_votes: '0',
-    invalid_votes: '0',
-    additional_votes: '0',
-    unused_votes: '0'
-  })
-  setCandidateVoteForm(
-    Object.fromEntries(candidates.map(candidate => [candidate.id, '0']))
-  )
-
-  if (isEditingSubmitted) {
-    setIsEditingSubmitted(false)
-    setEditingSubmissionId(null)
-    setEditOriginalData(null)
-    setHasSubmittedReport(true)
-    alert('BERHASIL! Perubahan hasil suara telah disimpan dan Dashboard diperbarui.')
-  } else {
-    setHasSubmittedReport(true)
-    alert('BERHASIL! Hasil suara telah dikirim dan masuk ke Dashboard.')
+  } catch (error) {
+    console.error('========== GAGAL SIMPAN REAL COUNT ==========', error)
+    alert('Gagal menyimpan hasil suara: ' + (error?.message || 'Kesalahan tidak diketahui.'))
   }
 }
 
@@ -1903,10 +1931,7 @@ const downloadTpsPdf = () => {
     setRole(userRole)
     setShowLogin(false)
     setActiveMenu('Dashboard')
-
-    if (userRole === 'witness') {
-      loadMyAssignment(authUser.id)
-    }
+    // Penugasan saksi dimuat satu kali oleh useEffect saat user/role berubah.
   }
 
   const handleLogout = async () => {
