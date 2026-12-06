@@ -2259,7 +2259,7 @@ if (showResetPassword) {
               .premium-live{display:inline-flex;align-items:center;gap:8px;background:rgba(255,255,255,.17);border:1px solid rgba(255,255,255,.25);padding:9px 13px;border-radius:999px;font-size:11px;font-weight:800;letter-spacing:.8px;white-space:nowrap}
               .premium-live i{width:8px;height:8px;border-radius:50%;background:#62f3a5;box-shadow:0 0 0 4px rgba(98,243,165,.16)}
               .premium-updated{font-size:11px;color:rgba(255,255,255,.78)}
-              .premium-stats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:13px;margin-bottom:20px}
+              .premium-stats{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:13px;margin-bottom:20px}
               .premium-stat{position:relative;overflow:hidden;border-radius:19px;padding:20px;background:linear-gradient(145deg,#fff 0%,var(--card-tint,#f8fbff) 100%);box-shadow:0 9px 24px rgba(31,55,90,.075);border:1px solid rgba(255,255,255,.9);border-top:4px solid var(--accent);min-height:145px;transition:transform .22s ease,box-shadow .22s ease}
               .premium-stat:hover{transform:translateY(-4px);box-shadow:0 14px 28px rgba(31,55,90,.11)}
               .premium-stat:after{content:"";position:absolute;width:105px;height:105px;border-radius:50%;right:-35px;bottom:-48px;background:var(--tint);opacity:.75}
@@ -2390,6 +2390,7 @@ if (showResetPassword) {
               .premium-stat:nth-child(3){background:linear-gradient(145deg,#7754c7,#57399d 78%,#432b82)}
               .premium-stat:nth-child(4){background:linear-gradient(145deg,#e69a3c,#c66b25 78%,#a94c20)}
               .premium-stat:nth-child(5){background:linear-gradient(145deg,#169b9a,#087779 78%,#075b69)}
+              .premium-stat:nth-child(6){background:linear-gradient(145deg,#6474d9,#4855b8 78%,#343f91)}
               .premium-stat:after{background:rgba(255,255,255,.16);opacity:1;width:135px;height:135px;right:-48px;bottom:-65px}
               .premium-stat-icon{background:rgba(255,255,255,.19)!important;color:#fff!important;border:1px solid rgba(255,255,255,.23);box-shadow:0 7px 16px rgba(0,0,0,.12)}
               .premium-stat-label{color:rgba(255,255,255,.82);font-size:10px;letter-spacing:.9px}
@@ -2521,6 +2522,14 @@ if (showResetPassword) {
                   <span className="premium-stat-label">SURAT SUARA TIDAK TERPAKAI</span>
                 </div>
                 <div className="premium-stat-value">{dashboardStats.unusedVotes.toLocaleString('id-ID')}</div>
+                <div className="premium-stat-note">Akumulasi dari TPS yang sudah terkirim</div>
+              </div>
+              <div className="premium-stat" style={{'--accent':'#6474d9','--tint':'#e2e7ff','--card-tint':'#f0f2ff'}}>
+                <div className="premium-stat-top">
+                  <div className="premium-stat-icon"><Vote size={21}/></div>
+                  <span className="premium-stat-label">SURAT SUARA TAMBAHAN</span>
+                </div>
+                <div className="premium-stat-value">{dashboardStats.additionalVotes.toLocaleString('id-ID')}</div>
                 <div className="premium-stat-note">Akumulasi dari TPS yang sudah terkirim</div>
               </div>
             </div>
