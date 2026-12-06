@@ -28,11 +28,11 @@ import {
 } from 'lucide-react'
 
 const candidateColors = [
-  '#2563eb',
-  '#e59b26',
-  '#16a085',
-  '#9333ea',
+  '#1E3A8A', // Calon 1 - biru tua
+  '#9333EA', // Calon 2 - ungu
+  '#EAB308', // Calon 3 - kuning
   '#dc2626',
+  '#16a085',
   '#0891b2'
 ]
 
@@ -2289,11 +2289,13 @@ if (showResetPassword) {
               .premium-candidate-votes{font-size:15px;font-weight:850;color:#1d2b42;white-space:nowrap}
               .premium-candidate-share{font-size:11px;font-weight:800;color:#718098;margin-top:3px}
               .premium-bar-chart{height:285px;display:flex;align-items:flex-end;justify-content:space-around;gap:clamp(8px,2vw,22px);padding:22px 12px 0;border-bottom:1px solid #e9eef6;background:repeating-linear-gradient(to top,transparent 0,transparent 55px,#edf1f7 56px,#edf1f7 57px);border-radius:12px 12px 0 0}
-              .premium-bar-column{height:100%;min-width:0;flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:8px}
-              .premium-bar-value{font-size:11px;font-weight:850;color:#34445d;white-space:nowrap}
-              .premium-bar-track{height:205px;width:min(58px,75%);display:flex;align-items:flex-end;justify-content:center}
-              .premium-bar{width:100%;min-height:3px;border-radius:10px 10px 3px 3px;box-shadow:0 5px 12px rgba(35,65,105,.15);transition:height .35s ease;position:relative}
-              .premium-bar:after{content:"";position:absolute;inset:0;border-radius:inherit;background:linear-gradient(180deg,rgba(255,255,255,.28),transparent 55%)}
+              .premium-bar-column{height:100%;min-width:0;flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:4px}
+              .premium-bar-percent{font-size:11px;font-weight:900;color:#17664e;white-space:nowrap;line-height:1.1}
+              .premium-bar-value{font-size:10px;font-weight:850;color:#34445d;white-space:nowrap;line-height:1.1}
+              .premium-bar-track{height:178px;width:min(58px,75%);display:flex;align-items:flex-end;justify-content:center}
+              .premium-bar{width:100%;min-height:3px;border-radius:10px 10px 3px 3px;box-shadow:0 5px 12px rgba(35,65,105,.15);transition:height .35s ease;position:relative;display:flex;align-items:center;justify-content:center;overflow:hidden}
+              .premium-bar:after{content:"";position:absolute;inset:0;border-radius:inherit;background:linear-gradient(180deg,rgba(255,255,255,.28),transparent 55%);pointer-events:none}
+              .premium-bar-number{position:relative;z-index:1;color:#fff;font-size:19px;font-weight:950;line-height:1;text-shadow:0 2px 4px rgba(0,0,0,.35)}
               .premium-bar-label{font-size:11px;font-weight:800;color:#53627a;text-align:center;white-space:nowrap;padding-bottom:12px}
               .premium-chart-total{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:15px;padding:11px 13px;border-radius:12px;background:#f5f8fd;color:#718096;font-size:11px;font-weight:700}
               .premium-chart-total strong{font-size:16px;color:#1d2b42}
@@ -2533,9 +2535,7 @@ if (showResetPassword) {
                   </div>
                   <div className="premium-total-pill">{candidates.length} calon</div>
                 </div>
-                {candidateLoading ? (
-                  <div className="premium-empty">Memuat hasil perolehan suara...</div>
-                ) : sortedCandidates.length ? (
+                {sortedCandidates.length ? (
                   <div className="premium-candidate-list">
                     {sortedCandidates.map((candidate, index) => {
                       const percent = totalVotes > 0
@@ -2586,9 +2586,12 @@ if (showResetPassword) {
                         const percent = totalVotes > 0 ? (votes / totalVotes) * 100 : 0
                         return (
                           <div className="premium-bar-column" key={candidate.id}>
-                            <div className="premium-bar-value">{votes.toLocaleString('id-ID')}</div>
+                            <div className="premium-bar-percent">{percent.toFixed(1)}%</div>
+                            <div className="premium-bar-value">{votes.toLocaleString('id-ID')} suara</div>
                             <div className="premium-bar-track">
-                              <div className="premium-bar" style={{height:`${height}%`,background:candidate.color}} title={`${votes.toLocaleString('id-ID')} suara (${percent.toFixed(1)}%)`}/>
+                              <div className="premium-bar" style={{height:`${height}%`,background:candidate.color}} title={`${votes.toLocaleString('id-ID')} suara (${percent.toFixed(1)}%)`}>
+                                <span className="premium-bar-number">{candidate.number}</span>
+                              </div>
                             </div>
                             <div className="premium-bar-label">Calon {candidate.number}</div>
                           </div>
