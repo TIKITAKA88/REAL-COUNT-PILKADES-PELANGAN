@@ -2456,11 +2456,6 @@ if (showResetPassword) {
               <div className="premium-hero-content">
                 <div className="premium-eyebrow">{headerSettings.eyebrow}</div>
                 <h1 className="premium-title-3d">{headerSettings.title}</h1>
-                {getAdminTeamNumber(role) && (
-                  <div style={{ display: 'inline-flex', marginTop: 8, padding: '7px 12px', borderRadius: 999, background: 'rgba(255,255,255,.18)', border: '1px solid rgba(255,255,255,.28)', fontSize: 12, fontWeight: 800, letterSpacing: 1 }}>
-                    AKSES ADMIN TIM {getAdminTeamNumber(role)} · HANYA LIHAT
-                  </div>
-                )}
                 <div className="premium-period-marquee" aria-label={headerSettings.period}>
                 <span>✦ {headerSettings.period} ✦</span>
               </div>
