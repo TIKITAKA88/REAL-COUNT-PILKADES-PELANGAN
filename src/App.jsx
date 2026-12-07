@@ -119,6 +119,14 @@ const [witnessForm, setWitnessForm] = useState({
 const [showWitnessForm, setShowWitnessForm] = useState(false)
 // STATE PENUGASAN TPS SAKSI
 const [assignments, setAssignments] = useState([])
+// STATE INPUT PENGGANTI OLEH SUPERADMIN
+const [adminInputTeam, setAdminInputTeam] = useState('1')
+const [adminInputAssignmentId, setAdminInputAssignmentId] = useState('')
+const [adminInputReports, setAdminInputReports] = useState([])
+const [adminInputLoading, setAdminInputLoading] = useState(false)
+const [adminInputSaving, setAdminInputSaving] = useState(false)
+const [adminInputVoteForm, setAdminInputVoteForm] = useState({ invalid_votes: '', additional_votes: '', unused_votes: '' })
+const [adminInputCandidateVotes, setAdminInputCandidateVotes] = useState({})
 // STATE TPS MILIK SAKSI YANG LOGIN
 const [myAssignment, setMyAssignment] = useState(null)
 // STATE FORM INPUT HASIL SUARA
@@ -551,6 +559,169 @@ const loadAssignments = async () => {
 
   setAssignments(data || [])
 }
+// MEMUAT STATUS LAPORAN UNTUK AKSES INPUT PENGGANTI SUPERADMIN
+const loadAdminInputReports = async (teamValue = adminInputTeam) => {
+  const teamNumber = Number(teamValue)
+  if (role !== 'admin' || ![1, 2, 3].includes(teamNumber)) return
+  setAdminInputLoading(true)
+  try {
+    const { data, error } = await supabase
+      .from('tps_submissions')
+      .select('id, tps_id, status, submitted_by, team_number')
+      .eq('team_number', teamNumber)
+    if (error) throw error
+    setAdminInputReports(data || [])
+  } catch (error) {
+    console.error('Gagal memuat status laporan tim:', error)
+    alert('Gagal memuat status laporan tim: ' + error.message)
+  } finally {
+    setAdminInputLoading(false)
+  }
+}
+
+const handleAdminInputTeamChange = async (value) => {
+  setAdminInputTeam(value)
+  setAdminInputAssignmentId('')
+  setAdminInputVoteForm({ invalid_votes: '', additional_votes: '', unused_votes: '' })
+  setAdminInputCandidateVotes(Object.fromEntries(candidates.map(candidate => [candidate.id, ''])))
+  await loadAdminInputReports(value)
+}
+
+const handleAdminInputAssignmentChange = (assignmentId) => {
+  setAdminInputAssignmentId(assignmentId)
+  setAdminInputVoteForm({ invalid_votes: '', additional_votes: '', unused_votes: '' })
+  setAdminInputCandidateVotes(Object.fromEntries(candidates.map(candidate => [candidate.id, ''])))
+}
+
+// SUPERADMIN MENGINPUT HASIL UNTUK AKUN SAKSI YANG SUDAH DITUGASKAN
+const handleSaveAdminWitnessResult = async () => {
+  if (role !== 'admin' || !user?.id) {
+    alert('Akses ini hanya tersedia untuk Superadmin.')
+    return
+  }
+
+  const assignment = assignments.find(item => item.id === adminInputAssignmentId)
+  const teamNumber = Number(adminInputTeam)
+  if (!assignment || Number(assignment.team_number) !== teamNumber || ![1, 2, 3].includes(teamNumber)) {
+    alert('Pilih penugasan saksi yang sesuai dengan tim terlebih dahulu.')
+    return
+  }
+
+  const tps = pollingStations.find(item => item.id === assignment.tps_id)
+  if (!tps) {
+    alert('Data TPS pada penugasan tidak ditemukan. Muat ulang data TPS dan penugasan.')
+    return
+  }
+
+  if (!candidates.length || candidates.some(candidate =>
+    adminInputCandidateVotes[candidate.id] === undefined || adminInputCandidateVotes[candidate.id] === ''
+  )) {
+    alert('Jumlah suara untuk setiap calon wajib diisi. Isi 0 jika tidak ada suara.')
+    return
+  }
+
+  const candidateRows = candidates.map(candidate => ({
+    candidate_id: candidate.id,
+    votes: Number(adminInputCandidateVotes[candidate.id])
+  }))
+  const invalidVotes = Number(adminInputVoteForm.invalid_votes)
+  const additionalVotes = Number(adminInputVoteForm.additional_votes)
+  const unusedVotes = Number(adminInputVoteForm.unused_votes)
+  const isValidNumber = value => Number.isSafeInteger(value) && value >= 0
+
+  if (
+    adminInputVoteForm.invalid_votes === '' ||
+    adminInputVoteForm.additional_votes === '' ||
+    adminInputVoteForm.unused_votes === '' ||
+    !isValidNumber(invalidVotes) ||
+    !isValidNumber(additionalVotes) ||
+    !isValidNumber(unusedVotes) ||
+    candidateRows.some(item => !isValidNumber(item.votes))
+  ) {
+    alert('Semua jumlah suara wajib diisi dengan bilangan bulat minimal 0.')
+    return
+  }
+
+  const validVotes = candidateRows.reduce((sum, item) => sum + item.votes, 0)
+  const totalVotes = validVotes + invalidVotes + additionalVotes + unusedVotes
+  const existing = adminInputReports.find(item => item.tps_id === assignment.tps_id)
+  if (existing?.status === 'submitted') {
+    alert('Laporan tim ini sudah terkirim. Input pengganti tidak akan menimpa laporan yang sudah ada.')
+    return
+  }
+
+  const confirmed = window.confirm(
+    `Kirim hasil suara sebagai pengganti saksi?\n\nTim: ${teamNumber}\nTPS: ${tps.code} — ${tps.name}\nAkun saksi: ${witnesses.find(item => item.user_id === assignment.user_id)?.username || assignment.user_id}\n\nPastikan angka sudah sesuai dokumen hasil TPS.`
+  )
+  if (!confirmed) return
+
+  setAdminInputSaving(true)
+  try {
+    const { data: sessionData, error: sessionError } = await supabase.auth.getSession()
+    if (sessionError) throw sessionError
+    if (sessionData?.session?.user?.id !== user.id) {
+      throw new Error('Sesi Superadmin tidak cocok. Silakan login ulang.')
+    }
+
+    const submissionValues = {
+      tps_id: assignment.tps_id,
+      team_number: teamNumber,
+      submitted_by: assignment.user_id,
+      entered_by: user.id,
+      entry_method: 'superadmin',
+      status: 'draft',
+      valid_votes: validVotes,
+      invalid_votes: invalidVotes,
+      additional_votes: additionalVotes,
+      unused_votes: unusedVotes,
+      total_votes: totalVotes
+    }
+
+    let submissionId = existing?.id
+    if (existing) {
+      const { error } = await supabase
+        .from('tps_submissions')
+        .update(submissionValues)
+        .eq('id', existing.id)
+      if (error) throw error
+    } else {
+      submissionId = globalThis.crypto?.randomUUID?.()
+      if (!submissionId) throw new Error('Browser tidak mendukung pembuatan ID aman. Gunakan Chrome terbaru.')
+      const { error } = await supabase
+        .from('tps_submissions')
+        .insert({ id: submissionId, ...submissionValues })
+      if (error) throw error
+    }
+
+    const { error: votesError } = await supabase
+      .from('candidate_votes')
+      .upsert(candidateRows.map(item => ({
+        submission_id: submissionId,
+        candidate_id: item.candidate_id,
+        votes: item.votes
+      })), { onConflict: 'submission_id,candidate_id' })
+    if (votesError) throw new Error('Laporan tersimpan sebagai draft, tetapi rincian suara calon gagal disimpan: ' + votesError.message)
+
+    const { error: submitError } = await supabase
+      .from('tps_submissions')
+      .update({ status: 'submitted', submitted_at: new Date().toISOString() })
+      .eq('id', submissionId)
+    if (submitError) throw submitError
+
+    alert('Berhasil! Hasil suara sudah dikirim ke Tim ' + teamNumber + ' untuk TPS ' + tps.code + '. Identitas akun saksi dan Superadmin tercatat.')
+    setAdminInputAssignmentId('')
+    setAdminInputVoteForm({ invalid_votes: '', additional_votes: '', unused_votes: '' })
+    setAdminInputCandidateVotes(Object.fromEntries(candidates.map(candidate => [candidate.id, ''])))
+    await loadAdminInputReports(teamNumber)
+    await loadCandidates()
+  } catch (error) {
+    console.error('Gagal menyimpan input pengganti Superadmin:', error)
+    alert('Gagal menyimpan hasil suara: ' + (error?.message || 'Kesalahan tidak diketahui.'))
+  } finally {
+    setAdminInputSaving(false)
+  }
+}
+
 // MEMBERSIHKAN STATE FORM SAKSI SAAT AKUN BERGANTI
 const resetWitnessInputForm = () => {
   setMyAssignment(null)
@@ -830,7 +1001,9 @@ const handleSaveDraft = async () => {
       invalid_votes: invalidVotes,
       additional_votes: additionalVotes,
       unused_votes: unusedVotes,
-      total_votes: totalVotes
+      total_votes: totalVotes,
+      entered_by: sessionUserId,
+      entry_method: 'witness'
     }
 
     let submissionId = existing?.id
@@ -1735,6 +1908,12 @@ const handleDeleteCandidate = async (candidate) => {
   }
 }, [user, role])
 
+  useEffect(() => {
+    if (role === 'admin' && activeMenu === 'Akses Input Suara Saksi') {
+      loadAdminInputReports(adminInputTeam)
+    }
+  }, [activeMenu, role])
+
   const totalVotes = candidates.reduce(
   (total, candidate) => total + (Number(candidate.votes) || 0),
   0
@@ -2015,6 +2194,7 @@ if (showResetPassword) {
       { name: 'Data Calon', icon: Users },
       { name: 'Data TPS', icon: MapPin },
       { name: 'Data Saksi', icon: Users },
+      { name: 'Akses Input Suara Saksi', icon: Vote },
       { name: 'Pengaturan', icon: Settings }
     ]
   : getAdminTeamNumber(role)
@@ -3847,6 +4027,79 @@ if (showResetPassword) {
 
   </section>
 )}
+{activeMenu === 'Akses Input Suara Saksi' && role === 'admin' && (
+  <section className="page-content">
+    <div className="welcome-section">
+      <div>
+        <span className="eyebrow">AKSES KHUSUS SUPERADMIN</span>
+        <h1>Input Data Suara Saksi</h1>
+        <p>Superadmin dapat membantu menginput hasil untuk TPS yang belum mengirim laporan, sesuai penugasan saksi Tim 1, 2, atau 3.</p>
+      </div>
+    </div>
+
+    <div className="content-card" style={{ padding: '24px', borderRadius: '16px', marginBottom: '20px' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px' }}>
+        <div className="form-group">
+          <label>1. PILIH TIM SAKSI</label>
+          <select value={adminInputTeam} onChange={e => handleAdminInputTeamChange(e.target.value)} style={{ width: '100%', padding: '13px', borderRadius: '10px' }}>
+            <option value="1">TIM 1</option>
+            <option value="2">TIM 2</option>
+            <option value="3">TIM 3</option>
+          </select>
+        </div>
+        <div className="form-group">
+          <label>2. PILIH TPS YANG BELUM TERKIRIM</label>
+          <select value={adminInputAssignmentId} onChange={e => handleAdminInputAssignmentChange(e.target.value)} style={{ width: '100%', padding: '13px', borderRadius: '10px' }} disabled={adminInputLoading}>
+            <option value="">Pilih TPS dan akun saksi</option>
+            {assignments.filter(item => Number(item.team_number) === Number(adminInputTeam) && !adminInputReports.some(report => report.tps_id === item.tps_id && report.status === 'submitted')).map(item => {
+              const tps = pollingStations.find(row => row.id === item.tps_id)
+              const witness = witnesses.find(row => row.user_id === item.user_id)
+              if (!tps) return null
+              return <option key={item.id} value={item.id}>TPS {tps.code} — {tps.name} | {witness?.username || 'Akun saksi'}</option>
+            })}
+          </select>
+          <small style={{ color: '#64748b' }}>TPS yang sudah memiliki laporan terkirim tidak ditampilkan agar tidak tertimpa.</small>
+        </div>
+      </div>
+      {adminInputLoading && <p style={{ color: '#64748b' }}>Memeriksa laporan Tim {adminInputTeam}...</p>}
+      {adminInputAssignmentId && (() => {
+        const assignment = assignments.find(item => item.id === adminInputAssignmentId)
+        const tps = pollingStations.find(item => item.id === assignment?.tps_id)
+        const witness = witnesses.find(item => item.user_id === assignment?.user_id)
+        return <div style={{ marginTop: '16px', padding: '15px', background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '12px' }}>
+          <strong>Penugasan yang dipilih</strong>
+          <p style={{ margin: '7px 0 0' }}>Tim {adminInputTeam} · {tps?.code} — {tps?.name}</p>
+          <p style={{ margin: '4px 0 0', color: '#475569' }}>Akun saksi: {witness?.username || assignment?.user_id}</p>
+        </div>
+      })()}
+    </div>
+
+    {adminInputAssignmentId && <div className="content-card" style={{ padding: '24px', borderRadius: '16px' }}>
+      <h3 style={{ marginTop: 0 }}>INPUT SUARA MASING-MASING CALON</h3>
+      <p style={{ color: '#64748b', fontSize: '13px' }}>Masukkan angka sesuai dokumen hasil penghitungan. Isi 0 apabila tidak ada suara.</p>
+      {candidates.map(candidate => <div key={candidate.id} style={{ display: 'flex', alignItems: 'center', gap: '16px', padding: '15px', marginBottom: '12px', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '12px', flexWrap: 'wrap' }}>
+        <img src={candidate.photo_url || '/placeholder.png'} alt={candidate.full_name} onError={e => { e.currentTarget.src = '/placeholder.png' }} style={{ width: '66px', height: '66px', objectFit: 'cover', borderRadius: '10px' }} />
+        <div style={{ flex: 1, minWidth: '150px' }}><strong>NOMOR URUT {candidate.ballot_number}</strong><h3 style={{ margin: '5px 0 0' }}>{candidate.full_name}</h3></div>
+        <div style={{ width: '180px', maxWidth: '100%' }}><label>JUMLAH SUARA</label><input type="number" min="0" step="1" value={adminInputCandidateVotes[candidate.id] ?? ''} onChange={e => setAdminInputCandidateVotes(prev => ({ ...prev, [candidate.id]: e.target.value }))} placeholder="0" style={{ width: '100%', boxSizing: 'border-box', padding: '12px', fontSize: '19px', fontWeight: 'bold', textAlign: 'center', border: '1px solid #cbd5e1', borderRadius: '9px' }} /></div>
+      </div>)}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '14px', marginTop: '20px' }}>
+        <div className="form-group"><label>SUARA TIDAK SAH</label><input type="number" min="0" step="1" value={adminInputVoteForm.invalid_votes} onChange={e => setAdminInputVoteForm(prev => ({ ...prev, invalid_votes: e.target.value }))} placeholder="0" /></div>
+        <div className="form-group"><label>SURAT SUARA TAMBAHAN</label><input type="number" min="0" step="1" value={adminInputVoteForm.additional_votes} onChange={e => setAdminInputVoteForm(prev => ({ ...prev, additional_votes: e.target.value }))} placeholder="0" /></div>
+        <div className="form-group"><label>SUARA TIDAK TERPAKAI</label><input type="number" min="0" step="1" value={adminInputVoteForm.unused_votes} onChange={e => setAdminInputVoteForm(prev => ({ ...prev, unused_votes: e.target.value }))} placeholder="0" /></div>
+      </div>
+      <div style={{ marginTop: '18px', padding: '14px', background: '#f1f5f9', borderRadius: '10px' }}>
+        <strong>Jumlah suara sah: {candidates.reduce((sum, candidate) => sum + (Number(adminInputCandidateVotes[candidate.id]) || 0), 0).toLocaleString('id-ID')}</strong>
+        <p style={{ margin: '5px 0 0', color: '#475569' }}>Total seluruh suara: {(candidates.reduce((sum, candidate) => sum + (Number(adminInputCandidateVotes[candidate.id]) || 0), 0) + (Number(adminInputVoteForm.invalid_votes) || 0) + (Number(adminInputVoteForm.additional_votes) || 0) + (Number(adminInputVoteForm.unused_votes) || 0)).toLocaleString('id-ID')}</p>
+      </div>
+      <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', marginTop: '22px' }}>
+        <button type="button" onClick={handleSaveAdminWitnessResult} disabled={adminInputSaving} className="primary-button">{adminInputSaving ? 'MENGIRIM HASIL...' : '💾 SIMPAN & KIRIM HASIL SUARA'}</button>
+        <button type="button" onClick={() => { setAdminInputAssignmentId(''); setAdminInputVoteForm({ invalid_votes: '', additional_votes: '', unused_votes: '' }); setAdminInputCandidateVotes({}) }} className="secondary-button" disabled={adminInputSaving}>BATAL</button>
+      </div>
+      <p style={{ color: '#64748b', fontSize: '12px', marginTop: '16px' }}>Catatan: laporan disimpan untuk akun saksi yang ditugaskan. Sistem juga mencatat ID Superadmin sebagai penginput. Upload foto C1 tetap dapat dilakukan melalui proses penyimpanan dokumen yang akan kita aktifkan terpisah.</p>
+    </div>}
+  </section>
+)}
+
 {activeMenu === 'Input Hasil Suara' && (
   <section className="page-content">
     <div className="welcome-section">
