@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { supabase } from './supabase'
 import Login from './Login'
 import ResetPassword from './ResetPassword'
@@ -43,6 +43,8 @@ const getAdminTeamNumber = (role) => ({
 }[role] || null)
 
 function App() {
+  // Token sesi mencegah permintaan dashboard lama memperbarui UI setelah logout/akun berganti.
+  const dashboardRequestRef = useRef(0)
   const [activeMenu, setActiveMenu] = useState('Dashboard')
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [logo, setLogo] = useState(() => localStorage.getItem('pilkades_village_logo') || null)
@@ -145,8 +147,10 @@ const [assignmentForm, setAssignmentForm] = useState({
   user_id: '',
   tps_id: ''
 })
-const loadCandidates = async () => {
-  setCandidateLoading(true)
+const loadCandidates = async (requestId = dashboardRequestRef.current, showLoading = true) => {
+  if (requestId !== dashboardRequestRef.current) return
+  // Indikator loading hanya ditampilkan saat data pertama kali dimuat, bukan tiap sinkronisasi 5 detik.
+  if (showLoading && !dashboardUpdatedAt) setCandidateLoading(true)
 
   try {
     // DAFTAR CALON
@@ -156,6 +160,7 @@ const loadCandidates = async () => {
       .order('ballot_number', { ascending: true })
 
     if (candidateError) throw candidateError
+    if (requestId !== dashboardRequestRef.current) return
 
     // Sumber laporan dipisahkan berdasarkan jenis akun.
     // Admin Tim hanya membaca laporan terkirim dari timnya sendiri.
@@ -170,6 +175,7 @@ const loadCandidates = async () => {
         .maybeSingle()
 
       if (assignmentError) throw assignmentError
+      if (requestId !== dashboardRequestRef.current) return
       const witnessTeam = Number(assignment?.team_number || 1)
 
       const { data: teamSubmissions, error: submissionError } = await supabase
@@ -179,6 +185,7 @@ const loadCandidates = async () => {
         .eq('team_number', witnessTeam)
 
       if (submissionError) throw submissionError
+      if (requestId !== dashboardRequestRef.current) return
       submittedRows = teamSubmissions || []
     } else if (adminTeamNumber) {
       const { data: teamSubmissions, error: submissionError } = await supabase
@@ -188,6 +195,7 @@ const loadCandidates = async () => {
         .eq('team_number', adminTeamNumber)
 
       if (submissionError) throw submissionError
+      if (requestId !== dashboardRequestRef.current) return
       submittedRows = teamSubmissions || []
     } else {
       const { data: officialRows, error: officialError } = await supabase
@@ -195,6 +203,7 @@ const loadCandidates = async () => {
         .select('tps_id, submission_id, selected_team_number')
 
       if (officialError) throw officialError
+      if (requestId !== dashboardRequestRef.current) return
       const officialIds = (officialRows || []).map(item => item.submission_id)
 
       if (officialIds.length) {
@@ -205,6 +214,7 @@ const loadCandidates = async () => {
           .eq('status', 'submitted')
 
         if (submissionError) throw submissionError
+      if (requestId !== dashboardRequestRef.current) return
         submittedRows = officialSubmissions || []
       }
     }
@@ -222,7 +232,9 @@ const loadCandidates = async () => {
         .eq('team_number', adminTeamNumber)
 
       if (assignmentError) throw assignmentError
+      if (requestId !== dashboardRequestRef.current) return
       const teamTpsIds = [...new Set((teamAssignments || []).map(item => item.tps_id).filter(Boolean))]
+      if (requestId !== dashboardRequestRef.current) return
       if (!teamTpsIds.length) {
         setDashboardTpsRows([])
         setDashboardStats({ submittedTps: 0, totalTps: 0, totalDpt: 0, validVotes: 0, invalidVotes: 0, additionalVotes: 0, unusedVotes: 0, totalOverallVotes: 0 })
@@ -235,6 +247,7 @@ const loadCandidates = async () => {
 
     const { data: tpsRows, count: totalTps, error: tpsCountError } = await tpsQuery
     if (tpsCountError) throw tpsCountError
+    if (requestId !== dashboardRequestRef.current) return
 
     const totalDpt = (tpsRows || []).reduce(
       (sum, item) => sum + (Number(item.registered_voters) || 0),
@@ -251,6 +264,7 @@ const loadCandidates = async () => {
         .in('submission_id', submissionIds)
 
       if (voteError) throw voteError
+      if (requestId !== dashboardRequestRef.current) return
 
       voteData = data || []
     }
@@ -268,6 +282,8 @@ const loadCandidates = async () => {
     const submittedTps = new Set(
       submittedRows.map(item => item.tps_id).filter(Boolean)
     ).size
+
+    if (requestId !== dashboardRequestRef.current) return
 
     // SIAPKAN REKAP DETAIL PER TPS
     const submissionByTps = new Map(
@@ -390,11 +406,14 @@ const loadCandidates = async () => {
     setDashboardUpdatedAt(new Date())
 
   } catch (error) {
-    console.error('Gagal memuat rekap suara:', error)
-    alert('Gagal memuat rekap suara: ' + error.message)
+    // Permintaan yang selesai setelah logout/beralih akun tidak boleh memunculkan notifikasi.
+    if (requestId === dashboardRequestRef.current) {
+      console.error('Gagal memuat rekap suara:', error)
+      alert('Gagal memuat rekap suara: ' + error.message)
+    }
 
   } finally {
-    setCandidateLoading(false)
+    if (requestId === dashboardRequestRef.current) setCandidateLoading(false)
   }
 }
 
@@ -1680,10 +1699,16 @@ const handleDeleteCandidate = async (candidate) => {
   }, [])
 
   useEffect(() => {
-  if (!user) return
+  const requestId = ++dashboardRequestRef.current
+  if (!user) {
+    setCandidateLoading(false)
+    return () => {
+      if (dashboardRequestRef.current === requestId) dashboardRequestRef.current++
+    }
+  }
 
   if (role === 'admin') {
-    loadCandidates()
+    loadCandidates(requestId)
     loadPollingStations()
     loadWitnesses()
     loadAssignments()
@@ -1691,19 +1716,23 @@ const handleDeleteCandidate = async (candidate) => {
 
   if (role === 'witness') {
     loadMyAssignment(user.id)
-    loadCandidates()
+    loadCandidates(requestId)
   }
 
   if (getAdminTeamNumber(role)) {
-    loadCandidates()
+    loadCandidates(requestId)
   }
 
-  // Perbarui data suara setiap 5 detik
+  // Sinkronisasi latar belakang tidak menampilkan ulang indikator loading sehingga dashboard stabil.
   const interval = setInterval(() => {
-    loadCandidates()
+    loadCandidates(requestId, false)
   }, 5000)
 
-  return () => clearInterval(interval)
+  return () => {
+    clearInterval(interval)
+    // Abaikan hasil permintaan lama ketika logout atau akun/role berganti.
+    if (dashboardRequestRef.current === requestId) dashboardRequestRef.current++
+  }
 }, [user, role])
 
   const totalVotes = candidates.reduce(
