@@ -88,9 +88,10 @@ function Login({ onLogin, onBack }) {
         .login-input input:-webkit-autofill:active{
           -webkit-text-fill-color:#FFFFFF !important;
           caret-color:#F2D38A !important;
-          -webkit-box-shadow:0 0 0 1000px rgba(0,0,0,0) inset !important;
-          box-shadow:0 0 0 1000px rgba(0,0,0,0) inset !important;
-          background-color:transparent !important;
+          /* Cegah Chrome menampilkan bidang autofill putih; gunakan navy senada */
+          -webkit-box-shadow:0 0 0 1000px #19334D inset !important;
+          box-shadow:0 0 0 1000px #19334D inset !important;
+          background-color:#19334D !important;
           background-image:none !important;
           transition:background-color 99999s ease-out 0s;
         }
