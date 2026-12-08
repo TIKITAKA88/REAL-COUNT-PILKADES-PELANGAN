@@ -78,20 +78,20 @@ function Login({ onLogin, onBack }) {
         .login-description{text-align:center;margin:0 0 29px;color:#b8c8da;font-size:11px;font-weight:800;letter-spacing:2px}
         .login-card form>label{display:block;margin:17px 0 8px;color:#dbe6f2;font-size:11px;font-weight:800;letter-spacing:.5px}
         .login-input{display:flex;align-items:center;gap:11px;min-height:49px;padding:0 14px;border:1px solid rgba(207,220,237,.22);border-radius:12px;background:transparent;color:#d8bd7e}
-        .login-input:focus-within{border-color:#d8bd7e;box-shadow:0 0 0 3px rgba(216,189,126,.12)}
-        .login-input input{width:100%;min-width:0;border:0;outline:0;background:transparent;color:#fff;font:inherit;font-size:13px}
+        .login-input:focus-within{border-color:rgba(207,220,237,.22);box-shadow:none}
+        .login-input input{width:100%;min-width:0;border:0;outline:0;background:transparent !important;color:#fff;font:inherit;font-size:13px}
         .login-input input::placeholder{color:#C4D2E2;opacity:1}
-        /* Paksa tampilan autofill Chrome tetap menyatu dengan kolom transparan */
+        /* Hilangkan warna latar autofill Chrome; kolom tetap transparan */
         .login-input input:-webkit-autofill,
         .login-input input:-webkit-autofill:hover,
         .login-input input:-webkit-autofill:focus,
         .login-input input:-webkit-autofill:active{
           -webkit-text-fill-color:#FFFFFF !important;
           caret-color:#F2D38A !important;
-          /* Cegah Chrome menampilkan bidang autofill putih; gunakan navy senada */
-          -webkit-box-shadow:0 0 0 1000px #19334D inset !important;
-          box-shadow:0 0 0 1000px #19334D inset !important;
-          background-color:#19334D !important;
+          -webkit-box-shadow:0 0 0 1000px #293F56 inset !important;
+          box-shadow:0 0 0 1000px #293F56 inset !important;
+          background: #293F56 !important;
+          background-color:#293F56 !important;
           background-image:none !important;
           transition:background-color 99999s ease-out 0s;
         }
@@ -100,6 +100,9 @@ function Login({ onLogin, onBack }) {
           color:#FFFFFF !important;
           -webkit-text-fill-color:#FFFFFF !important;
           caret-color:#F2D38A;
+          background:transparent !important;
+          background-color:transparent !important;
+          box-shadow:none !important;
         }
         .password-toggle{display:grid;place-items:center;border:0;background:transparent;color:#c8d4e2;cursor:pointer;padding:5px}
         .login-submit{width:100%;min-height:49px;margin-top:23px;border:1px solid #e0c17d;border-radius:12px;background:linear-gradient(135deg,#b98b3e,#e3c77f 52%,#a97930);color:#14243a;font-size:11px;font-weight:950;letter-spacing:1px;cursor:pointer;box-shadow:0 9px 22px rgba(0,0,0,.2);transition:transform .18s ease,filter .18s ease}
@@ -138,7 +141,7 @@ function Login({ onLogin, onBack }) {
               placeholder="Masukkan username"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
-              autoComplete="username"
+              autoComplete="off"
               required
             />
           </div>
