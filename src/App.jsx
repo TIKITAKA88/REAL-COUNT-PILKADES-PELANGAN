@@ -53,6 +53,8 @@ function App() {
   const [headerBanner, setHeaderBanner] = useState(null)
   const [headerBannerPath, setHeaderBannerPath] = useState(null)
   const [headerBannerLoading, setHeaderBannerLoading] = useState(false)
+  const [headerGifLoading, setHeaderGifLoading] = useState(false)
+  const [headerGif, setHeaderGif] = useState({ url: '', path: '', left: 50, top: 50, width: 180, height: 140 })
   const [headerSettings, setHeaderSettings] = useState(() => {
     try { return {
       creator: localStorage.getItem('pilkades_header_creator') || 'CREATED BY AHMAD AFANDI',
@@ -1872,7 +1874,10 @@ const handleDeleteCandidate = async (candidate) => {
     const loadSharedHeaderSettings = async () => {
       const { data, error } = await supabase.from('app_settings').select('header_settings').eq('id', 1).maybeSingle()
       if (error) { console.warn('Pengaturan header online belum dapat dimuat:', error.message); return }
-      if (active && data?.header_settings) setHeaderSettings(prev => ({ ...prev, ...data.header_settings }))
+      if (active && data?.header_settings) {
+        setHeaderSettings(prev => ({ ...prev, ...data.header_settings }))
+        if (data.header_settings.headerGif) setHeaderGif(prev => ({ ...prev, ...data.header_settings.headerGif }))
+      }
     }
     loadSharedHeaderSettings()
     return () => { active = false }
@@ -2310,9 +2315,10 @@ if (showResetPassword) {
       ]
 
   const handleSaveHeaderSettings = async () => {
+    const settingsToSave = { ...headerSettings, headerGif }
     const { error } = await supabase.from('app_settings').upsert({
       id: 1,
-      header_settings: headerSettings,
+      header_settings: settingsToSave,
       updated_at: new Date().toISOString()
     }, { onConflict: 'id' })
     if (error) {
@@ -2424,6 +2430,64 @@ if (showResetPassword) {
       setHeaderBannerLoading(false)
       event.target.value = ''
     }
+  }
+
+  const handleHeaderGifUpload = async (event) => {
+    const file = event.target.files?.[0]
+    if (!file) return
+    if (file.type !== 'image/gif') {
+      alert('Silakan pilih file GIF (.gif).')
+      event.target.value = ''
+      return
+    }
+    if (file.size > 8 * 1024 * 1024) {
+      alert('Ukuran GIF maksimal 8 MB.')
+      event.target.value = ''
+      return
+    }
+    setHeaderGifLoading(true)
+    try {
+      const filePath = `header-gif/dashboard-header-${Date.now()}.gif`
+      const { error: uploadError } = await supabase.storage.from('candidate-photos').upload(filePath, file, {
+        upsert: false, contentType: 'image/gif', cacheControl: '0'
+      })
+      if (uploadError) throw uploadError
+      const { data } = supabase.storage.from('candidate-photos').getPublicUrl(filePath)
+      if (!data?.publicUrl) throw new Error('URL GIF tidak ditemukan.')
+      const nextGif = { ...headerGif, url: `${data.publicUrl}?v=${Date.now()}`, path: filePath }
+      setHeaderGif(nextGif)
+      const { error: saveError } = await supabase.from('app_settings').upsert({
+        id: 1, header_settings: { ...headerSettings, headerGif: nextGif }, updated_at: new Date().toISOString()
+      }, { onConflict: 'id' })
+      if (saveError) throw saveError
+      alert('GIF berhasil diunggah dan ditampilkan pada header dashboard.')
+    } catch (error) {
+      console.error('Gagal mengunggah GIF header:', error)
+      alert('Gagal mengunggah GIF: ' + (error.message || 'Kesalahan tidak diketahui.'))
+    } finally {
+      setHeaderGifLoading(false)
+      event.target.value = ''
+    }
+  }
+
+  const handleRemoveHeaderGif = async () => {
+    if (!window.confirm('Hapus GIF dari header dashboard?')) return
+    setHeaderGifLoading(true)
+    try {
+      if (headerGif.path) {
+        const { error } = await supabase.storage.from('candidate-photos').remove([headerGif.path])
+        if (error) throw error
+      }
+      const clearedGif = { ...headerGif, url: '', path: '' }
+      setHeaderGif(clearedGif)
+      const { error } = await supabase.from('app_settings').upsert({
+        id: 1, header_settings: { ...headerSettings, headerGif: clearedGif }, updated_at: new Date().toISOString()
+      }, { onConflict: 'id' })
+      if (error) throw error
+      alert('GIF header berhasil dihapus.')
+    } catch (error) {
+      alert('Gagal menghapus GIF: ' + (error.message || 'Kesalahan tidak diketahui.'))
+    } finally { setHeaderGifLoading(false) }
   }
 
   const handleResetCustomHeader = async () => {
@@ -2775,6 +2839,11 @@ if (showResetPassword) {
                 backgroundRepeat: 'no-repeat'
               } : undefined}
             >
+              {headerGif.url && <img
+                src={headerGif.url}
+                alt="GIF dekorasi header"
+                style={{ position: 'absolute', left: `${headerGif.left}%`, top: `${headerGif.top}%`, width: `${headerGif.width}px`, height: `${headerGif.height}px`, objectFit: 'contain', transform: 'translate(-50%, -50%)', zIndex: 0, pointerEvents: 'none', maxWidth: 'none' }}
+              />}
               <div className="premium-village-logo">
                 {logo ? <img src={logo} alt="Logo Desa Pelangan" /> : <Vote size={58} />}
               </div>
@@ -3117,6 +3186,30 @@ if (showResetPassword) {
                 {headerBanner && <button type="button" className="remove-button" onClick={handleResetCustomHeader} disabled={headerBannerLoading}>Kembalikan Header Default</button>}
               </div>
               <p style={{ color: '#b45309', fontSize: 12, marginBottom: 0, marginTop: 12 }}>Format JPG, PNG, atau WebP. Maksimal 5 MB. Disarankan desain horizontal 16:5 atau rasio serupa. Gambar disimpan di Supabase Storage agar dapat digunakan pada perangkat lain.</p>
+            </div>
+            <div className="panel" style={{ marginTop: '22px', padding: '24px', border: '1px solid #dbe7f3', borderRadius: '18px', background: '#fff' }}>
+              <h3 style={{ marginTop: 0 }}>GIF Animasi Header Dashboard</h3>
+              <p style={{ color: '#64748b', fontSize: 13 }}>Unggah GIF transparan agar menyatu dengan latar header. Atur posisi dan ukuran secara manual; perubahan posisi/ukuran disimpan bersama pengaturan header.</p>
+              <div style={{ position: 'relative', width: '100%', height: 190, overflow: 'hidden', borderRadius: 12, background: headerBanner ? `url("${headerBanner}") center / cover no-repeat` : 'linear-gradient(115deg,#073b32,#08765b,#173d59)', border: '1px solid #d7b96f', margin: '12px 0' }}>
+                {headerGif.url && <img src={headerGif.url} alt="Pratinjau GIF header" style={{ position: 'absolute', left: `${headerGif.left}%`, top: `${headerGif.top}%`, width: `${Math.min(headerGif.width, 360)}px`, height: `${Math.min(headerGif.height, 180)}px`, objectFit: 'contain', transform: 'translate(-50%,-50%)' }} />}
+                {!headerGif.url && <span style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', color: '#fff', fontWeight: 800 }}>PRATINJAU GIF HEADER</span>}
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
+                <label className="upload-button" style={{ opacity: headerGifLoading ? .6 : 1, pointerEvents: headerGifLoading ? 'none' : 'auto' }}>{headerGifLoading ? 'Memproses GIF...' : headerGif.url ? 'Ganti GIF Header' : 'Upload GIF Header'}<input type="file" accept=".gif,image/gif" onChange={handleHeaderGifUpload} hidden disabled={headerGifLoading} /></label>
+                {headerGif.url && <button type="button" className="remove-button" onClick={handleRemoveHeaderGif} disabled={headerGifLoading}>Hapus GIF</button>}
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(180px,1fr))', gap: 14, marginTop: 18 }}>
+                {[
+                  ['left', 'Posisi kiri / kanan (%)', 0, 100, 1],
+                  ['top', 'Posisi atas / bawah (%)', 0, 100, 1],
+                  ['width', 'Lebar GIF (px)', 20, 900, 10],
+                  ['height', 'Tinggi GIF (px)', 20, 500, 10]
+                ].map(([key, label, min, max, step]) => <label key={key} style={{ display: 'flex', flexDirection: 'column', gap: 7, fontSize: 12, fontWeight: 800, color: '#334155' }}>
+                  {label}<input type="number" min={min} max={max} step={step} value={headerGif[key]} onChange={e => setHeaderGif(prev => ({ ...prev, [key]: Math.max(min, Math.min(max, Number(e.target.value) || 0)) }))} style={{ width: '100%', minHeight: 42, border: '1px solid #cbd5e1', borderRadius: 9, padding: '9px 11px', boxSizing: 'border-box' }} />
+                </label>)}
+              </div>
+              <button type="button" className="upload-button" style={{ marginTop: 16 }} onClick={handleSaveHeaderSettings}>Simpan Posisi & Ukuran GIF</button>
+              <p style={{ color: '#b45309', fontSize: 12, marginBottom: 0, marginTop: 10 }}>Format GIF saja, maksimal 8 MB. Posisi 50% / 50% berarti tepat di tengah header. GIF tidak menggeser tulisan, logo, atau jam.</p>
             </div>
             <div className="panel" style={{ marginTop: '22px', padding: '24px', border: '1px solid #dbe7f3', borderRadius: '18px', background: '#fff' }}>
               <h3 style={{ marginTop: 0 }}>Atur Tampilan Header Dashboard</h3>

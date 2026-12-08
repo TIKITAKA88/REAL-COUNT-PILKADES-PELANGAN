@@ -81,28 +81,34 @@ function Login({ onLogin, onBack }) {
         .login-input:focus-within{border-color:rgba(207,220,237,.22);box-shadow:none}
         .login-input input{width:100%;min-width:0;border:0;outline:0;background:transparent !important;color:#fff;font:inherit;font-size:13px}
         .login-input input::placeholder{color:#C4D2E2;opacity:1}
-        /* Hilangkan warna latar autofill Chrome; kolom tetap transparan */
-        .login-input input:-webkit-autofill,
-        .login-input input:-webkit-autofill:hover,
-        .login-input input:-webkit-autofill:focus,
-        .login-input input:-webkit-autofill:active{
-          -webkit-text-fill-color:#FFFFFF !important;
-          caret-color:#F2D38A !important;
-          -webkit-box-shadow:0 0 0 1000px #293F56 inset !important;
-          box-shadow:0 0 0 1000px #293F56 inset !important;
-          background: #293F56 !important;
-          background-color:#293F56 !important;
-          background-image:none !important;
-          transition:background-color 99999s ease-out 0s;
-        }
+        /* Paksa kolom tetap transparan, termasuk saat Chrome melakukan autofill */
         .login-input input,
         .login-input input:focus{
           color:#FFFFFF !important;
           -webkit-text-fill-color:#FFFFFF !important;
-          caret-color:#F2D38A;
+          caret-color:#F2D38A !important;
           background:transparent !important;
           background-color:transparent !important;
+          background-image:none !important;
           box-shadow:none !important;
+          -webkit-box-shadow:none !important;
+          color-scheme:dark;
+        }
+        /* Chrome dapat memaksa latar autofill. Tutup warna putih bawaan
+           dengan warna navy yang menyatu dengan panel login. */
+        .login-input input:-webkit-autofill,
+        .login-input input:-webkit-autofill:hover,
+        .login-input input:-webkit-autofill:focus,
+        .login-input input:-webkit-autofill:active{
+          color:#FFFFFF !important;
+          -webkit-text-fill-color:#FFFFFF !important;
+          caret-color:#F2D38A !important;
+          background-color:#102944 !important;
+          background-image:none !important;
+          box-shadow:0 0 0 1000px #102944 inset !important;
+          -webkit-box-shadow:0 0 0 1000px #102944 inset !important;
+          transition:background-color 99999s ease-out 0s;
+          color-scheme:dark;
         }
         .password-toggle{display:grid;place-items:center;border:0;background:transparent;color:#c8d4e2;cursor:pointer;padding:5px}
         .login-submit{width:100%;min-height:49px;margin-top:23px;border:1px solid #e0c17d;border-radius:12px;background:linear-gradient(135deg,#b98b3e,#e3c77f 52%,#a97930);color:#14243a;font-size:11px;font-weight:950;letter-spacing:1px;cursor:pointer;box-shadow:0 9px 22px rgba(0,0,0,.2);transition:transform .18s ease,filter .18s ease}
