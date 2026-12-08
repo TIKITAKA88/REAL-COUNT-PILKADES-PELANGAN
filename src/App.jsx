@@ -155,16 +155,19 @@ const [assignmentForm, setAssignmentForm] = useState({
   user_id: '',
   tps_id: ''
 })
-const loadCandidates = async (requestId = dashboardRequestRef.current, showLoading = true) => {
+const loadCandidates = async (requestId = dashboardRequestRef.current, showLoading = true, publicTeamNumber = null) => {
   if (requestId !== dashboardRequestRef.current) return
   // Indikator loading hanya ditampilkan saat data pertama kali dimuat, bukan tiap sinkronisasi 5 detik.
   if (showLoading && !dashboardUpdatedAt) setCandidateLoading(true)
 
   try {
     // DAFTAR CALON
+    // Dashboard publik membaca identitas calon dari view khusus yang hanya
+    // mengekspos id, nomor urut, nama, dan foto calon. Data akun/penugasan
+    // saksi tetap tertutup oleh RLS.
     const { data: candidateData, error: candidateError } = await supabase
-      .from('candidates')
-      .select('*')
+      .from('public_candidates')
+      .select('id, ballot_number, full_name, photo_url')
       .order('ballot_number', { ascending: true })
 
     if (candidateError) throw candidateError
@@ -195,12 +198,13 @@ const loadCandidates = async (requestId = dashboardRequestRef.current, showLoadi
       if (submissionError) throw submissionError
       if (requestId !== dashboardRequestRef.current) return
       submittedRows = teamSubmissions || []
-    } else if (adminTeamNumber) {
+    } else if (publicTeamNumber || adminTeamNumber) {
+      const selectedTeamNumber = Number(publicTeamNumber || adminTeamNumber)
       const { data: teamSubmissions, error: submissionError } = await supabase
         .from('tps_submissions')
         .select('id, status, tps_id, team_number, c1_pleno_path, valid_votes, invalid_votes, additional_votes, unused_votes')
         .eq('status', 'submitted')
-        .eq('team_number', adminTeamNumber)
+        .eq('team_number', selectedTeamNumber)
 
       if (submissionError) throw submissionError
       if (requestId !== dashboardRequestRef.current) return
@@ -233,11 +237,18 @@ const loadCandidates = async (requestId = dashboardRequestRef.current, showLoadi
       .from('polling_stations')
       .select('id, code, name, registered_voters', { count: 'exact' })
 
-    if (adminTeamNumber) {
+    const scopedTeamNumber = Number(publicTeamNumber || adminTeamNumber || 0)
+
+    // Dashboard publik tidak bergantung pada tabel penugasan saksi.
+    // Tabel penugasan dilindungi RLS dan dapat terlihat kosong untuk pengunjung
+    // anonim, sehingga sebelumnya dashboard tim tertentu sempat ter-reset.
+    // Untuk publik, daftar TPS dibaca dari polling_stations (data referensi),
+    // sedangkan hasil suara tetap dibatasi ketat oleh team_number pada laporan.
+    if (scopedTeamNumber && !publicTeamNumber) {
       const { data: teamAssignments, error: assignmentError } = await supabase
         .from('witness_tps_assignments')
         .select('tps_id')
-        .eq('team_number', adminTeamNumber)
+        .eq('team_number', scopedTeamNumber)
 
       if (assignmentError) throw assignmentError
       if (requestId !== dashboardRequestRef.current) return
@@ -412,12 +423,17 @@ const loadCandidates = async (requestId = dashboardRequestRef.current, showLoadi
     )
 
     setDashboardUpdatedAt(new Date())
+    if (publicTeamNumber) setDashboardLoadError('')
 
   } catch (error) {
     // Permintaan yang selesai setelah logout/beralih akun tidak boleh memunculkan notifikasi.
     if (requestId === dashboardRequestRef.current) {
       console.error('Gagal memuat rekap suara:', error)
-      alert('Gagal memuat rekap suara: ' + error.message)
+      if (publicTeamNumber) {
+        setDashboardLoadError('Data publik belum dapat dibaca oleh pengunjung. Hak akses baca publik Supabase perlu diatur secara aman untuk dashboard Tim ' + publicTeamNumber + '. Detail: ' + (error?.message || 'akses ditolak'))
+      } else {
+        alert('Gagal memuat rekap suara: ' + error.message)
+      }
     }
 
   } finally {
@@ -1790,6 +1806,8 @@ const handleDeleteCandidate = async (candidate) => {
   const [user, setUser] = useState(null)
   const [role, setRole] = useState(null)
   const [showLogin, setShowLogin] = useState(false)
+  const [publicViewerTeam, setPublicViewerTeam] = useState(null)
+  const [dashboardLoadError, setDashboardLoadError] = useState('')
   const [authLoading, setAuthLoading] = useState(true)
   const [showResetPassword, setShowResetPassword] = useState(false)
   const [teamAdminSetupLoading, setTeamAdminSetupLoading] = useState(false)
@@ -1873,11 +1891,15 @@ const handleDeleteCandidate = async (candidate) => {
 
   useEffect(() => {
   const requestId = ++dashboardRequestRef.current
-  if (!user) {
+  if (!user && !publicViewerTeam) {
     setCandidateLoading(false)
     return () => {
       if (dashboardRequestRef.current === requestId) dashboardRequestRef.current++
     }
+  }
+
+  if (!user && publicViewerTeam) {
+    loadCandidates(requestId, true, publicViewerTeam)
   }
 
   if (role === 'admin') {
@@ -1898,7 +1920,7 @@ const handleDeleteCandidate = async (candidate) => {
 
   // Sinkronisasi latar belakang tidak menampilkan ulang indikator loading sehingga dashboard stabil.
   const interval = setInterval(() => {
-    loadCandidates(requestId, false)
+    loadCandidates(requestId, false, !user ? publicViewerTeam : null)
   }, 5000)
 
   return () => {
@@ -1906,7 +1928,7 @@ const handleDeleteCandidate = async (candidate) => {
     // Abaikan hasil permintaan lama ketika logout atau akun/role berganti.
     if (dashboardRequestRef.current === requestId) dashboardRequestRef.current++
   }
-}, [user, role])
+}, [user, role, publicViewerTeam])
 
   useEffect(() => {
     if (role === 'admin' && activeMenu === 'Akses Input Suara Saksi') {
@@ -2137,6 +2159,8 @@ const downloadTpsPdf = () => {
   const handleLogin = (authUser, userRole) => {
     setUser(authUser)
     setRole(userRole)
+    setPublicViewerTeam(null)
+    setDashboardLoadError('')
     setShowLogin(false)
     setActiveMenu('Dashboard')
     // Penugasan saksi dimuat satu kali oleh useEffect saat user/role berubah.
@@ -2169,20 +2193,101 @@ if (showResetPassword) {
     />
   )
 }
-  if (showLogin || (!authLoading && (!user || !role))) {
-  return (
-    <Login
-      onLogin={handleLogin}
-      onBack={() => setShowLogin(false)}
-    />
-  )
-}
+  if (showLogin) {
+    return (
+      <Login
+        onLogin={handleLogin}
+        onBack={() => setShowLogin(false)}
+      />
+    )
+  }
 
   if (authLoading) {
     return (
       <div className="app-shell">
         <div className="page-content">
           Memeriksa sesi pengguna...
+        </div>
+      </div>
+    )
+  }
+
+  if (user && !role) {
+    return (
+      <Login
+        onLogin={handleLogin}
+        onBack={() => setShowLogin(false)}
+      />
+    )
+  }
+
+  // Halaman pertama untuk pengunjung tanpa login: portal pilihan dashboard publik.
+  if (!user && !role && !publicViewerTeam) {
+    const publicChoices = [
+      { team: 1, number: '01', color: '#2563eb', dark: '#123b91', glow: 'rgba(37,99,235,.35)' },
+      { team: 2, number: '02', color: '#9333ea', dark: '#581c87', glow: 'rgba(147,51,234,.32)' },
+      { team: 3, number: '03', color: '#eab308', dark: '#854d0e', glow: 'rgba(234,179,8,.3)' }
+    ]
+    return (
+      <div className="public-portal">
+        <style>{`
+          .public-portal{min-height:100vh;position:relative;overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:42px 22px 28px;background:radial-gradient(ellipse at 12% 8%,rgba(37,99,235,.22),transparent 34%),radial-gradient(ellipse at 88% 18%,rgba(212,165,76,.18),transparent 30%),radial-gradient(ellipse at 50% 100%,rgba(30,64,115,.5),transparent 48%),linear-gradient(135deg,#071426 0%,#10243b 48%,#071321 100%);color:#f8fafc;font-family:inherit}
+          .public-portal:before{content:"";position:absolute;inset:0;pointer-events:none;opacity:.13;background-image:linear-gradient(rgba(255,255,255,.08) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.08) 1px,transparent 1px);background-size:42px 42px;mask-image:linear-gradient(to bottom,black,transparent 90%)}
+          .public-portal:after{content:"";position:absolute;width:620px;height:620px;border:1px solid rgba(225,190,120,.13);border-radius:50%;box-shadow:0 0 0 34px rgba(225,190,120,.025),0 0 0 78px rgba(225,190,120,.02);top:-410px;right:-190px;pointer-events:none}
+          .public-portal-inner{position:relative;z-index:1;width:min(1120px,100%);margin:auto}
+          .public-portal-brand{text-align:center;margin-bottom:38px}
+          .public-portal-mark{width:68px;height:68px;margin:0 auto 18px;border-radius:22px;display:grid;place-items:center;color:#f4d58c;background:linear-gradient(145deg,rgba(255,255,255,.16),rgba(255,255,255,.04));border:1px solid rgba(230,197,128,.5);box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 12px 32px rgba(0,0,0,.25)}
+          .public-portal-kicker{font-size:10px;font-weight:900;letter-spacing:3.4px;color:#e7c77e;text-transform:uppercase}
+          .public-portal-title{margin:10px 0 8px;font-size:clamp(27px,5vw,46px);line-height:1.08;letter-spacing:1.4px;font-weight:950;color:#fff;text-shadow:0 3px 0 rgba(0,0,0,.25),0 0 26px rgba(145,190,255,.18)}
+          .public-portal-period{font-size:12px;letter-spacing:2px;color:#b9c8d9;font-weight:750}
+          .public-portal-divider{width:92px;height:2px;margin:23px auto 0;background:linear-gradient(90deg,transparent,#d7b66e,transparent)}
+          .public-portal-heading{text-align:center;margin:0 0 22px;font-size:12px;font-weight:850;letter-spacing:2.2px;color:#d5deea}
+          .public-portal-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
+          .public-choice{--choice:#2563eb;--choice-dark:#123b91;--choice-glow:rgba(37,99,235,.35);position:relative;isolation:isolate;overflow:hidden;min-height:290px;border-radius:25px;padding:26px 24px 22px;text-align:left;color:white;background:linear-gradient(150deg,rgba(255,255,255,.13),rgba(255,255,255,.045));border:1px solid rgba(255,255,255,.17);box-shadow:0 20px 45px rgba(0,0,0,.24),inset 0 1px 0 rgba(255,255,255,.16);cursor:pointer;transition:transform .25s ease,border-color .25s ease,box-shadow .25s ease}
+          .public-choice:before{content:"";position:absolute;z-index:-1;width:230px;height:230px;border-radius:50%;right:-110px;top:-115px;background:var(--choice);opacity:.25;filter:blur(2px);transition:transform .3s ease,opacity .3s ease}
+          .public-choice:after{content:"";position:absolute;z-index:-1;inset:auto 0 0;height:5px;background:linear-gradient(90deg,transparent,var(--choice),transparent);opacity:.9}
+          .public-choice:hover{transform:translateY(-8px);border-color:color-mix(in srgb,var(--choice) 65%,white);box-shadow:0 28px 58px rgba(0,0,0,.34),0 0 34px var(--choice-glow),inset 0 1px 0 rgba(255,255,255,.2)}
+          .public-choice:hover:before{transform:scale(1.2);opacity:.38}
+          .public-choice-top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+          .public-choice-label{font-size:10px;font-weight:900;letter-spacing:2px;color:#cbd5e1}
+          .public-choice-icon{width:43px;height:43px;border-radius:14px;display:grid;place-items:center;background:color-mix(in srgb,var(--choice) 24%,transparent);border:1px solid color-mix(in srgb,var(--choice) 58%,transparent);color:#fff}
+          .public-choice-number{margin:22px 0 7px;font-size:clamp(66px,8vw,92px);line-height:.95;font-weight:1000;letter-spacing:-5px;color:white;text-shadow:0 5px 0 var(--choice-dark),0 10px 24px rgba(0,0,0,.32)}
+          .public-choice-title{margin:0;font-size:17px;font-weight:950;letter-spacing:.5px;color:#fff}
+          .public-choice-subtitle{margin:8px 0 22px;font-size:11px;color:#c4d0df;line-height:1.6}
+          .public-choice-cta{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:15px;border-top:1px solid rgba(255,255,255,.14);font-size:10px;font-weight:950;letter-spacing:1.2px;color:#fff}
+          .public-choice-cta span:last-child{width:29px;height:29px;border-radius:50%;display:grid;place-items:center;background:var(--choice);box-shadow:0 5px 13px var(--choice-glow)}
+          .public-portal-footer{text-align:center;margin-top:34px;color:#91a2b7;font-size:10px;letter-spacing:.7px;line-height:1.9}
+          .public-portal-footer strong{display:block;color:#d8bd7e;font-size:10px;letter-spacing:2px;margin-top:10px}
+          .public-portal-login{position:absolute;z-index:2;top:22px;left:50%;right:auto;transform:translateX(-50%);border:1px solid rgba(231,199,126,.48);border-radius:999px;padding:11px 20px;background:linear-gradient(135deg,rgba(17,35,61,.94),rgba(35,52,78,.94));color:#f4dfad;font-size:10px;font-weight:900;letter-spacing:1px;cursor:pointer;backdrop-filter:blur(8px);box-shadow:0 8px 24px rgba(0,0,0,.24);white-space:nowrap}
+          .public-portal-login:hover{background:rgba(255,255,255,.15);border-color:rgba(231,199,126,.6)}
+          @media(max-width:800px){.public-portal-grid{grid-template-columns:1fr;max-width:470px;margin:0 auto}.public-choice{min-height:220px}.public-choice-number{font-size:70px;margin-top:15px}.public-portal-brand{margin-bottom:28px}.public-portal-login{top:14px;left:50%;right:auto;transform:translateX(-50%);padding:10px 17px}}
+          @media(prefers-reduced-motion:reduce){.public-choice,.public-choice:before{transition:none}}
+        `}</style>
+        <button type="button" className="public-portal-login" onClick={() => setShowLogin(true)}>MASUK ADMIN / SAKSI</button>
+        <div className="public-portal-inner">
+          <div className="public-portal-brand">
+            <div className="public-portal-mark"><Vote size={34}/></div>
+            <div className="public-portal-kicker">Portal Dashboard Publik</div>
+            <h1 className="public-portal-title">REAL COUNT</h1>
+            <div className="public-portal-period">PILKADES PELANGAN · PERIODE 2027 – 2035</div>
+            <div className="public-portal-divider" />
+          </div>
+          <h2 className="public-portal-heading">PILIH DASHBOARD CALON</h2>
+          <div className="public-portal-grid">
+            {publicChoices.map(choice => (
+              <button key={choice.team} type="button" className="public-choice" style={{'--choice':choice.color,'--choice-dark':choice.dark,'--choice-glow':choice.glow}} onClick={() => { setDashboardLoadError(''); setPublicViewerTeam(choice.team); setActiveMenu('Dashboard'); setDashboardUpdatedAt(null); setCandidateLoading(true) }}>
+                <div className="public-choice-top">
+                  <span className="public-choice-label">DASHBOARD CALON NO URUT</span>
+                  <span className="public-choice-icon"><BarChart3 size={21}/></span>
+                </div>
+                <div className="public-choice-number">{choice.number}</div>
+                <h3 className="public-choice-title">CALON NO URUT {choice.number}</h3>
+                <p className="public-choice-subtitle">Lihat informasi dan rekapitulasi hasil real count calon nomor urut {choice.number}</p>
+                <div className="public-choice-cta"><span>BUKA DASHBOARD {choice.number}</span><span><ChevronRight size={17}/></span></div>
+              </button>
+            ))}
+          </div>
+          <div className="public-portal-footer">INFORMASI HASIL REAL COUNT · AKSES PUBLIK · HANYA MELIHAT<strong>CREATED BY AHMAD AFANDI</strong></div>
         </div>
       </div>
     )
@@ -2345,8 +2450,8 @@ if (showResetPassword) {
   }
 
   return (
-    <div className="app-shell">
-      <aside className={`sidebar ${sidebarOpen ? 'sidebar-open' : ''}`}>
+    <div className={`app-shell ${publicViewerTeam && !user ? 'public-dashboard-shell' : ''}`}>
+      {user && <aside className={`sidebar ${sidebarOpen ? 'sidebar-open' : ''}`}>
         <div className="brand">
           <div className="brand-icon"><Vote size={25} /></div>
           <div>
@@ -2393,14 +2498,22 @@ if (showResetPassword) {
             <LogOut size={17} />
           </div>
         </div>
-      </aside>
+      </aside>}
 
-      {sidebarOpen && (
+      {user && sidebarOpen && (
         <div className="sidebar-overlay" onClick={() => setSidebarOpen(false)} />
       )}
 
-      <main className="main-content">
-        <header className="topbar">
+      <main className="main-content" style={!user && publicViewerTeam ? {marginLeft:0,width:'100%'} : undefined}>
+        {publicViewerTeam && !user ? (
+          <header className="public-dashboard-topbar">
+            <div><span>REAL COUNT PILKADES PELANGAN</span><strong>DASHBOARD CALON NO URUT {String(publicViewerTeam).padStart(2,'0')}</strong></div>
+            <div className="public-dashboard-actions">
+              <button type="button" onClick={() => { dashboardRequestRef.current++; setPublicViewerTeam(null); setCandidates([]); setDashboardTpsRows([]); setDashboardStats({submittedTps:0,totalTps:0,totalDpt:0,validVotes:0,invalidVotes:0,additionalVotes:0,unusedVotes:0,totalOverallVotes:0}); setDashboardUpdatedAt(null); setDashboardLoadError('') }}>PILIH DASHBOARD LAIN</button>
+              <button type="button" onClick={() => setShowLogin(true)}>MASUK ADMIN / SAKSI</button>
+            </div>
+          </header>
+        ) : <header className="topbar">
           <div className="topbar-left">
             <button className="menu-toggle" onClick={() => setSidebarOpen(true)}>
               <Menu />
@@ -2432,11 +2545,12 @@ if (showResetPassword) {
             </button>
             <div className="top-avatar">A</div>
           </div>
-        </header>
+        </header>}
 
         {activeMenu === 'Dashboard' && (
           <section className="page-content premium-dashboard">
             <style>{`
+              .public-dashboard-shell{min-height:100vh;background:#071426}.public-dashboard-topbar{position:sticky;top:0;z-index:20;display:flex;align-items:center;justify-content:space-between;gap:18px;padding:15px 28px;background:rgba(7,20,38,.96);border-bottom:1px solid rgba(226,190,117,.28);box-shadow:0 8px 24px rgba(0,0,0,.16);backdrop-filter:blur(12px)}.public-dashboard-topbar>div:first-child{display:flex;flex-direction:column;gap:5px}.public-dashboard-topbar span{font-size:9px;font-weight:850;letter-spacing:2px;color:#d8bd7e}.public-dashboard-topbar strong{font-size:14px;letter-spacing:1px;color:#fff}.public-dashboard-actions{display:flex;gap:9px;flex-wrap:wrap}.public-dashboard-actions button{border:1px solid rgba(226,190,117,.42);border-radius:999px;padding:10px 14px;background:rgba(255,255,255,.07);color:#f8fafc;font-size:9px;font-weight:900;letter-spacing:.7px;cursor:pointer}.public-dashboard-actions button:hover{background:rgba(255,255,255,.15)}.public-dashboard-error{margin:0 0 16px;padding:13px 16px;border:1px solid #f3c27b;border-radius:12px;background:#fff8e8;color:#8a4b10;font-size:12px;line-height:1.6}.public-team-heading{display:flex;align-items:center;gap:10px;margin:0 0 17px;padding:12px 16px;border-radius:13px;background:#fff;border:1px solid #e4eaf2;box-shadow:0 5px 15px rgba(31,55,90,.06);font-size:12px;font-weight:900;color:#1d2b42}.public-team-heading i{width:10px;height:10px;border-radius:50%;background:${publicViewerTeam===1?'#2563eb':publicViewerTeam===2?'#9333ea':'#eab308'}}@media(max-width:600px){.public-dashboard-topbar{padding:12px 14px;align-items:flex-start;flex-direction:column}.public-dashboard-actions{width:100%}.public-dashboard-actions button{flex:1}}
               .premium-dashboard{position:relative;isolation:isolate;overflow:hidden;background:radial-gradient(ellipse at 8% 8%,rgba(16,185,129,.19),transparent 29%),radial-gradient(ellipse at 94% 14%,rgba(245,158,11,.17),transparent 27%),radial-gradient(ellipse at 78% 88%,rgba(59,130,246,.16),transparent 30%),linear-gradient(135deg,#eaf8f2 0%,#eef4ff 48%,#fff5e8 100%);min-height:calc(100vh - 76px);padding:28px 30px 34px}
               .premium-dashboard:before{content:"";position:absolute;z-index:-1;inset:0;opacity:.22;pointer-events:none;background-image:radial-gradient(rgba(15,75,65,.24) .8px,transparent .8px);background-size:19px 19px}
               .premium-dashboard:after{content:"";position:absolute;z-index:-1;width:360px;height:360px;left:-190px;bottom:4%;border:42px solid rgba(16,185,129,.08);border-radius:50%;pointer-events:none}
@@ -2649,6 +2763,8 @@ if (showResetPassword) {
 
             `}</style>
 
+            {publicViewerTeam && !user && <div className="public-team-heading"><i /> DASHBOARD PUBLIK · CALON NO URUT {String(publicViewerTeam).padStart(2,'0')} · HANYA MELIHAT</div>}
+            {publicViewerTeam && !user && dashboardLoadError && <div className="public-dashboard-error">{dashboardLoadError}<br/>Untuk keamanan, akses publik harus dibatasi hanya pada data rekap tim terkait; jangan membuka izin tulis atau akses seluruh tabel.</div>}
             <div className="premium-created-by">✦ {headerSettings.creator} ✦</div>
             <div
               className="premium-hero"

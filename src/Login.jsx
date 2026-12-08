@@ -68,7 +68,31 @@ function Login({ onLogin, onBack }) {
   }
 
   return (
-    <div className="login-page">
+    <>
+      <style>{`
+        .login-page{min-height:100vh;width:100%;display:flex;align-items:center;justify-content:center;padding:28px 18px;background:radial-gradient(ellipse at 18% 12%,rgba(38,91,160,.24),transparent 36%),radial-gradient(ellipse at 84% 88%,rgba(199,158,76,.15),transparent 34%),linear-gradient(135deg,#071426 0%,#102944 52%,#071321 100%);font-family:inherit}
+        .login-card{width:min(440px,100%);padding:38px 34px 27px;border:1px solid rgba(221,190,125,.42);border-radius:25px;background:linear-gradient(155deg,rgba(255,255,255,.11),rgba(255,255,255,.055));box-shadow:0 28px 75px rgba(0,0,0,.38),inset 0 1px 0 rgba(255,255,255,.14);color:#f8fafc;backdrop-filter:blur(16px)}
+        .login-logo{width:68px;height:68px;margin:0 auto 19px;display:grid;place-items:center;border-radius:21px;color:#f2d38a;background:linear-gradient(145deg,rgba(255,255,255,.17),rgba(255,255,255,.04));border:1px solid rgba(230,197,128,.55);box-shadow:0 12px 30px rgba(0,0,0,.22)}
+        .login-eyebrow{display:block;text-align:center;color:#e5c77f;font-size:9px;font-weight:900;letter-spacing:2.8px}
+        .login-card h1{margin:10px 0 4px;text-align:center;color:#fff;font-size:34px;font-weight:950;letter-spacing:2px;text-shadow:0 4px 18px rgba(112,166,226,.22)}
+        .login-description{text-align:center;margin:0 0 29px;color:#b8c8da;font-size:11px;font-weight:800;letter-spacing:2px}
+        .login-card form>label{display:block;margin:17px 0 8px;color:#dbe6f2;font-size:11px;font-weight:800;letter-spacing:.5px}
+        .login-input{display:flex;align-items:center;gap:11px;min-height:49px;padding:0 14px;border:1px solid rgba(207,220,237,.22);border-radius:12px;background:rgba(4,15,29,.42);color:#d8bd7e}
+        .login-input:focus-within{border-color:#d8bd7e;box-shadow:0 0 0 3px rgba(216,189,126,.12)}
+        .login-input input{width:100%;min-width:0;border:0;outline:0;background:transparent;color:#fff;font:inherit;font-size:13px}
+        .login-input input::placeholder{color:#8394a9}
+        .password-toggle{display:grid;place-items:center;border:0;background:transparent;color:#c8d4e2;cursor:pointer;padding:5px}
+        .login-submit{width:100%;min-height:49px;margin-top:23px;border:1px solid #e0c17d;border-radius:12px;background:linear-gradient(135deg,#b98b3e,#e3c77f 52%,#a97930);color:#14243a;font-size:11px;font-weight:950;letter-spacing:1px;cursor:pointer;box-shadow:0 9px 22px rgba(0,0,0,.2);transition:transform .18s ease,filter .18s ease}
+        .login-submit:hover{transform:translateY(-2px);filter:brightness(1.06)}
+        .login-submit:disabled{opacity:.65;cursor:wait;transform:none}
+        .login-error{margin-top:14px;padding:11px 12px;border:1px solid rgba(248,113,113,.4);border-radius:10px;background:rgba(127,29,29,.2);color:#fecaca;font-size:11px;line-height:1.5}
+        .login-back{width:100%;margin-top:13px;padding:12px;border:1px solid rgba(219,230,242,.2);border-radius:11px;background:rgba(255,255,255,.055);color:#d8e3ef;font-size:10px;font-weight:850;letter-spacing:.4px;cursor:pointer}
+        .login-back:hover{background:rgba(255,255,255,.11);border-color:rgba(216,189,126,.5)}
+        .login-footer{margin-top:25px;padding-top:19px;border-top:1px solid rgba(255,255,255,.1);text-align:center;color:#aab9ca;font-size:9px;font-weight:800;letter-spacing:1.2px;line-height:1.8}
+        .login-footer .created-by{color:#d8bd7e;font-size:9px;letter-spacing:2px}
+        @media(max-width:480px){.login-card{padding:31px 23px 23px;border-radius:20px}}
+      `}</style>
+      <div className="login-page">
       <div className="login-card">
         <div className="login-logo">
           <Vote size={34} />
@@ -157,7 +181,8 @@ function Login({ onLogin, onBack }) {
           </div>
         </div>
       </div>
-    </div>
+      </div>
+    </>
   )
 }
 
