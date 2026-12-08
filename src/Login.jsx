@@ -77,7 +77,7 @@ function Login({ onLogin, onBack }) {
         .login-card h1{margin:10px 0 4px;text-align:center;color:#fff;font-size:34px;font-weight:950;letter-spacing:2px;text-shadow:0 4px 18px rgba(112,166,226,.22)}
         .login-description{text-align:center;margin:0 0 29px;color:#b8c8da;font-size:11px;font-weight:800;letter-spacing:2px}
         .login-card form>label{display:block;margin:17px 0 8px;color:#dbe6f2;font-size:11px;font-weight:800;letter-spacing:.5px}
-        .login-input{display:flex;align-items:center;gap:11px;min-height:49px;padding:0 14px;border:1px solid rgba(207,220,237,.22);border-radius:12px;background:rgba(4,15,29,.42);color:#d8bd7e}
+        .login-input{display:flex;align-items:center;gap:11px;min-height:49px;padding:0 14px;border:1px solid rgba(207,220,237,.22);border-radius:12px;background:transparent;color:#d8bd7e}
         .login-input:focus-within{border-color:#d8bd7e;box-shadow:0 0 0 3px rgba(216,189,126,.12)}
         .login-input input{width:100%;min-width:0;border:0;outline:0;background:transparent;color:#fff;font:inherit;font-size:13px}
         .login-input input::placeholder{color:#8394a9}
